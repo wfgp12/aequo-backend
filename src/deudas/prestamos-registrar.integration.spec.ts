@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   CLAVES_DE_UNA_DEUDA,
   CLAVES_DE_UN_PRESTAMO,
+  OTRO_USUARIO_ID,
   USUARIO_ID,
   dia,
   mensajeDeCampo,
@@ -292,6 +293,21 @@ describe('POST /deudas/prestamos: registrar un préstamo recibido (integración)
     e.transacciones.fallaEscritura = true;
 
     const { status } = await e.registrar(e.prestamoBase({ monto: 200000 }));
+
+    expect(status).toBe(500);
+    expect(e.foto()).toEqual(antes);
+  });
+
+  it('CA-RF34-32 con otras deudas guardadas, deshacer la de la persona nueva no toca ninguna de las demás', async () => {
+    // Se siembran antes: la deuda de B con el mismo acreedor y otra de A, cada una con su préstamo.
+    const deB = await e.sembrarDeuda({ acreedor: 'Juan Pérez' }, OTRO_USUARIO_ID);
+    await e.sembrarPrestamo(deB, {}, OTRO_USUARIO_ID);
+    const deA = await e.sembrarDeuda({ acreedor: 'Ana Gómez' });
+    await e.sembrarPrestamo(deA);
+    const antes = e.foto();
+    e.transacciones.fallaEscritura = true;
+
+    const { status } = await e.registrar(e.prestamoBase());
 
     expect(status).toBe(500);
     expect(e.foto()).toEqual(antes);
