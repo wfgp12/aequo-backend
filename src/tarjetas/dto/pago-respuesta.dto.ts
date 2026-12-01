@@ -85,8 +85,10 @@ export class ComparacionPagoDto {
 export class PagoRegistradoRespuestaDto extends PagoRespuestaDto {
   @ApiProperty({
     type: () => ComparacionPagoDto,
-    description: 'Comparación del mes del pago con el total estimado, ya con este pago incluido.',
+    nullable: true,
+    description:
+      'Comparación del mes del pago con el total estimado, ya con este pago incluido. La propiedad siempre está; es `null` si el pago se guardó pero no se pudo calcular: no se registra de nuevo y se consulta con `GET /tarjetas/:tarjetaId/proyeccion?mes=` del mes del pago.',
     example: { mes: '2026-12', estimado: 346270.05016469, pagado: 300000, diferencia: -46270.05016469 },
   })
-  comparacion: ComparacionPagoDto;
+  comparacion: ComparacionPagoDto | null;
 }

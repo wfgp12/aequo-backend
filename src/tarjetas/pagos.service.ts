@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 import { diaEnZona } from '../common/zona-horaria.js';
@@ -6,7 +6,7 @@ import { ClasificacionFlujo, TipoTransaccion } from '../transacciones/transaccio
 import { Transaccion, type TransaccionDocument } from '../transacciones/transaccion.schema.js';
 import { type CrearPagoDto, DESCRIPCION_PAGO, METODO_PAGO_POR_DEFECTO } from './dto/crear-pago.dto.js';
 import type { ListarPagosQueryDto } from './dto/listar-pagos-query.dto.js';
-import type { PagoRegistradoRespuestaDto, PagoRespuestaDto } from './dto/pago-respuesta.dto.js';
+import type { ComparacionPagoDto, PagoRegistradoRespuestaDto, PagoRespuestaDto } from './dto/pago-respuesta.dto.js';
 import { aFecha } from './fechas.js';
 import { TarjetasService } from './tarjetas.service.js';
 import { conCodigo } from '../common/errores.catalogo.js';
@@ -29,10 +29,13 @@ export function aPagoRespuesta(pago: TransaccionDocument): PagoRespuestaDto {
 /**
  * Pagos de una tarjeta (RF-32). Un pago **es** una transacción de egreso `PAGO_TARJETA` con el `tarjetaId` y sin
  * categoría (ADR-014): afecta el balance del mes de su fecha y no el gasto por categoría. No hay colección propia.
- * La escritura es una sola, así que no hay nada que compensar si falla.
+ * La escritura es una sola, así que no hay nada que compensar si falla; y una vez hecha, la petición ya no responde
+ * error (liberaría la clave de idempotencia y el reintento duplicaría el pago).
  */
 @Injectable()
 export class PagosService {
+  private readonly logger = new Logger(PagosService.name);
+
   constructor(
     @InjectModel(Transaccion.name) private readonly transacciones: Model<Transaccion>,
     @Inject(TarjetasService) private readonly tarjetas: TarjetasService,
@@ -61,12 +64,27 @@ export class PagosService {
       tarjetaId: tarjeta._id,
     });
     const mes = pago.fecha.toISOString().slice(0, 7);
-    const {
-      total: estimado,
-      pagado,
-      diferencia,
-    } = await this.tarjetas.proyectarPagos(usuarioId, tarjetaId, { mes }, zona);
-    return { ...aPagoRespuesta(pago), comparacion: { mes, estimado, pagado, diferencia } };
+    return { ...aPagoRespuesta(pago), comparacion: await this.comparar(usuarioId, tarjetaId, mes, zona) };
+  }
+
+  /** Lo pagado frente al estimado del mes, con el pago ya guardado: si falla, se registra el error y va `null`. */
+  private async comparar(
+    usuarioId: string,
+    tarjetaId: string,
+    mes: string,
+    zona: string,
+  ): Promise<ComparacionPagoDto | null> {
+    try {
+      const {
+        total: estimado,
+        pagado,
+        diferencia,
+      } = await this.tarjetas.proyectarPagos(usuarioId, tarjetaId, { mes }, zona);
+      return { mes, estimado, pagado, diferencia };
+    } catch (error) {
+      this.logger.error(error);
+      return null;
+    }
   }
 
   /** Los pagos de una tarjeta propia, el más reciente primero, con filtro opcional por el mes de su fecha. */
