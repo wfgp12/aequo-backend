@@ -3144,8 +3144,8 @@ Esta parte **agrega** campos al nivel superior de la respuesta de 5.3.1 (D3); la
 #### CA-RF32-32 — El dinero recibido de un avance y los pagos de otra tarjeta no cuentan como pagado
 
 - **Dado** la tarjeta «Visa» con el escenario base (con el avance B registrado por `POST …/avances`: su transacción `DINERO_RECIBIDO` lleva el `tarjetaId` de «Visa»), un pago de $700.000 de «Débito» en 2026-12 y ningún pago de «Visa»
-- **Cuando** consulta la proyección de «Visa» con `mes=2026-12`
-- **Entonces** `pagado` es 0 y `diferencia` `−346270.050165`
+- **Cuando** consulta la proyección de «Visa» con `mes=2026-12`, y con `mes=2026-11` (el mes de la fecha del avance)
+- **Entonces** en las dos `pagado` es 0; `diferencia` es `−346270.050165` en diciembre y `−55000` en noviembre (menos el estimado de ese mes)
 
 #### CA-RF32-33 — Los pagos no cambian el total estimado, el saldo ni las filas de la proyección
 
@@ -3612,3 +3612,59 @@ La hoja no está disponible; el único valor contrastado es $1.254.700 a 12 cuot
 
 1. **Qué cuota se muestra (D3).** Que el número de cuota del mes sea «mes consultado − mes del primer pago + 1» (la hoja podría numerar desde otro mes).
 2. **Que la cuota de cada compra en el detalle sea la de la hoja** (con la tasa de esa compra), igual que en 5.3.1 (CA-RF30-03 a 06).
+
+---
+
+## Corrección del 5.3.2 — Un pago guardado no responde error (RF-32)
+
+Estado: Aprobado por el desarrollador el 2026-11-28 (opción A en todas las decisiones)
+
+### El fallo
+
+`POST /tarjetas/:tarjetaId/pagos` guarda el pago y después calcula la `comparacion`. Si ese cálculo falla, responde error; como la clave de idempotencia de una petición fallida se libera, el reintento con la misma `Idempotency-Key` registra el pago otra vez.
+
+### Decisiones aprobadas por el desarrollador (2026-11-28)
+
+> Decisión aprobada: **D1 — qué responde si falla la comparación.** (A) **Recomendada:** `201` con el pago y `comparacion: null` (la propiedad siempre está). Vale para cualquier fallo posterior al guardado. (B) Borrar el pago y responder error: descartada, porque si el borrado también falla, el reintento vuelve a duplicar. Consecuencia de A: el contrato con el frontend cambia (`comparacion` puede ser `null`).
+
+> Decisión aprobada: **D2 — la repetición no recalcula.** Con la misma clave se devuelve la respuesta guardada, con `comparacion: null`, aunque el fallo ya haya pasado (así funciona la idempotencia hoy). La comparación se consulta con `GET /tarjetas/:tarjetaId/proyeccion?mes=` del mes del pago.
+
+> Decisión aprobada: **D3 — registro del fallo.** El error original queda en el log del servidor con el `Logger` de Nest en nivel `error`; la respuesta no trae nada de él.
+
+Datos: los del paquete 5.3.2 (tarjeta «Visa» con el escenario base y el **pago base**).
+
+### CA-RF32-55 — Si falla la comparación, el pago se confirma con `comparacion: null`
+
+- **Dado** la tarjeta «Visa» con el escenario base y un fallo en una de las lecturas que solo necesita la comparación (una vez las compras, otra los cargos y otra los pagos del mes), con un texto interno en el error
+- **Cuando** envía el pago base
+- **Entonces** responde `201` con los campos del pago de CA-RF32-01 y `comparacion` `null`, sin nada del texto del error; hay exactamente una transacción de pago, y el error queda en el log en nivel `error`
+
+> Decisiones D1 y D3.
+
+### CA-RF32-56 — El reintento no duplica, y la comparación se ve después
+
+- **Dado** un pago base enviado con `Idempotency-Key` que respondió `201` con `comparacion` `null`
+- **Cuando** el fallo desaparece, repite la misma petición con la misma clave y después consulta `GET /tarjetas/<visa>/proyeccion?mes=2026-12`
+- **Entonces** la repetición responde `201` con el mismo cuerpo (mismo `id`, `comparacion` `null`) e `Idempotent-Replayed: true`; sigue habiendo una sola transacción de pago; y la proyección trae `pagado` 300000 y `diferencia` `−46270.050165` (6 decimales)
+
+> Decisiones D1 y D2.
+
+### CA-RF32-57 — Un fallo antes de guardar sigue siendo un error
+
+- **Dado** que falla la lectura de la tarjeta, antes de guardar nada
+- **Cuando** envía el pago base con una `Idempotency-Key`, y la repite cuando el fallo desaparece
+- **Entonces** la primera responde `500` y no deja ninguna transacción; la segunda responde `201`, sin `Idempotent-Replayed`, y hay una sola
+
+El fallo al guardar ya lo cubre CA-RF32-26, que no cambia.
+
+### CA-RF32-58 — Swagger documenta que `comparacion` puede ser `null`
+
+- **Dado** el documento Swagger
+- **Cuando** se revisa `POST /tarjetas/:tarjetaId/pagos` y el esquema de su respuesta `201`
+- **Entonces** `comparacion` sigue siendo obligatoria y está marcada como `nullable`; y la descripción del endpoint explica que llega `null` si el pago se guardó pero no se pudo calcular la comparación, que no hay que registrarlo de nuevo y que se consulta con `GET /tarjetas/:tarjetaId/proyeccion?mes=`
+
+> Decisiones D1 y D2.
+
+### Índice de criterios de la corrección
+
+- **RF-32:** CA-RF32-55 a CA-RF32-58. Total: 4 criterios. CA-RF32-01 a 54 no cambian.

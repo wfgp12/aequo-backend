@@ -98,6 +98,13 @@ describe('GET /tarjetas/:tarjetaId/proyeccion: lo pagado y la diferencia (integr
     expect(status).toBe(200);
     expect(body.pagado).toBe(0);
     cerca(body.diferencia, -346270.050165, 6);
+
+    // El avance tiene fecha de noviembre: en diciembre lo descarta el mes, así que su exclusión se comprueba en el suyo.
+    const noviembre = await e.proyeccion(visa, 'mes=2026-11');
+
+    expect(noviembre.status).toBe(200);
+    expect(noviembre.body.pagado).toBe(0);
+    cerca(noviembre.body.diferencia, -ESTIMADO.nov2026, 6);
   });
 
   it('CA-RF32-33 los pagos no cambian el total estimado, el saldo ni las filas de la proyección', async () => {

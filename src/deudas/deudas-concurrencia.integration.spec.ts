@@ -1,4 +1,4 @@
-import { dia, type Doc, usarEntornoDeudas } from '../../test/deudas/arnes-deudas.js';
+import { dia, type Doc, OTRO_USUARIO_ID, usarEntornoDeudas } from '../../test/deudas/arnes-deudas.js';
 import { cruzar } from '../../test/deudas/cruzar-peticiones.js';
 
 // Paquete 6.1.2 (RF-34): dos escrituras simultáneas del mismo usuario sobre la misma deuda deben dejar los datos como
@@ -55,6 +55,25 @@ describe('Deudas: escrituras simultáneas sobre la misma deuda (integración)', 
 
     expect([borrado.status, registro.status]).toEqual([204, 201]);
     sinHuerfanos();
+    expect(await idsListados()).toEqual([registro.body.prestamo.id]);
+  });
+
+  it('CA-RF34-35 habiendo otras deudas, sumar mientras se elimina el único préstamo no usa la deuda borrada', async () => {
+    const deB = await e.sembrarDeuda({}, OTRO_USUARIO_ID);
+    await e.sembrarPrestamo(deB, {}, OTRO_USUARIO_ID);
+    const { deudaId, prestamoId } = await deudaConUnPrestamo();
+
+    // El registro encuentra la deuda antes de que se borre y le toca el turno cuando ya no existe.
+    const [borrado, registro] = await cruzar(
+      e,
+      { coleccion: e.deudas, operacion: 'borrar' },
+      () => e.eliminar(deudaId, prestamoId),
+      () => e.registrar(nuevo()),
+    );
+
+    expect([borrado.status, registro.status]).toEqual([204, 201]);
+    sinHuerfanos();
+    expect(e.deudas.docs.map((deuda) => String(deuda._id)).sort()).toEqual([deB, registro.body.deuda.id].sort());
     expect(await idsListados()).toEqual([registro.body.prestamo.id]);
   });
 

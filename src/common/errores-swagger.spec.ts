@@ -99,4 +99,51 @@ describe('Swagger de las respuestas de error', () => {
   it.each(['code', 'action', ...CATALOGO])('CA-ERR-12 la descripción general menciona %s', (texto) => {
     expect(documento.info.description).toMatch(new RegExp(`\\b${texto}\\b`));
   });
+
+  const lineasDeLaDescripcion = () => (documento.info.description ?? '').split('\n');
+
+  it('CA-ERR-14 la garantía de «sin detalles del fallo» cubre todo 5xx', () => {
+    const garantias = lineasDeLaDescripcion().filter((linea) => /detalles del fallo/i.test(linea));
+
+    expect(garantias.length).toBeGreaterThan(0);
+    for (const garantia of garantias) expect(garantia).toContain('5xx');
+  });
+
+  it('CA-ERR-14 el 401 se afirma de las rutas protegidas que existen y una que no existe es 404', () => {
+    const convencion = lineasDeLaDescripcion().find((linea) => linea.includes('Todas las rutas exigen sesión'));
+
+    expect(convencion).toMatch(/protegidas[^.]*exist/i);
+    expect(convencion).toContain('401');
+    expect(convencion).toContain('404');
+    expect(convencion).toContain('RUTA_NO_ENCONTRADA');
+  });
+
+  it('CA-ERR-14 la convención de zona horaria nombra todos los endpoints que aceptan X-Zona-Horaria', () => {
+    type Operacion = { parameters?: Array<{ in: string; name: string }> };
+    const conZona = Object.entries(documento.paths)
+      .flatMap(([ruta, metodos]) =>
+        Object.entries(metodos as Record<string, Operacion>)
+          .filter(([, op]) => op.parameters?.some((p) => p.in === 'header' && p.name === 'X-Zona-Horaria'))
+          .map(([metodo]) => `${metodo.toUpperCase()} ${ruta}`),
+      )
+      .sort();
+    expect(conZona).toEqual([
+      'GET /ahorro/progreso',
+      'GET /deudas',
+      'GET /reportes/categorias',
+      'GET /reportes/periodo',
+      'GET /tarjetas/{tarjetaId}/proyeccion',
+      'POST /tarjetas/{tarjetaId}/avances',
+      'POST /tarjetas/{tarjetaId}/compras',
+      'POST /tarjetas/{tarjetaId}/pagos',
+    ]);
+
+    const convenciones = (documento.info.description ?? '').split('## Convenciones')[1] ?? '';
+    const zona = convenciones.split(/\n(?=- )/).find((punto) => punto.includes('Zona horaria')) ?? '';
+    // Basta el último tramo de cada ruta: la descripción puede abreviar (`…/avances`).
+    const sinNombrar = conZona.filter((endpoint) => !zona.includes(endpoint.slice(endpoint.lastIndexOf('/'))));
+
+    expect(sinNombrar).toEqual([]);
+    for (const dato of [/mes actual/, /fecha/, /interés/, /UTC/, /400/]) expect(zona).toMatch(dato);
+  });
 });

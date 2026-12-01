@@ -31,7 +31,7 @@ function armarCuerpo(excepcion: unknown, status: number, hayRuta: boolean) {
   const interno = status >= 500;
   const message = interno ? 'Internal server error' : mensajeDe(excepcion);
   const code = interno ? 'ERROR_INTERNO' : codigoDe(excepcion, status, Array.isArray(message), hayRuta);
-  return { statusCode: status, error: STATUS_CODES[interno ? 500 : status], message, code, action: ACCIONES[code] };
+  return { statusCode: status, error: STATUS_CODES[status], message, code, action: ACCIONES[code] };
 }
 
 /** Da a toda respuesta de error la forma `{ statusCode, error, message, code, action? }`. */

@@ -52,18 +52,20 @@ Registra un pago de una tarjeta propia (RF-32, CU-18) y devuelve cuánto falta o
 - \`estimado\`: el total estimado de la tarjeta para ese mes (cuotas vigentes más cargos fijos activos): el mismo \`total\` de \`GET /tarjetas/:tarjetaId/proyeccion\`.
 - \`pagado\`: la suma de **todos** los pagos de **esta** tarjeta cuya fecha cae en ese mes, con el nuevo incluido. No cuentan los avances, las compras, los abonos ni los pagos de otras tarjetas.
 - \`diferencia\` = \`pagado − estimado\`: **negativa** falta por pagar, **positiva** se pagó de más, \`0\` es exacto. Los montos llegan **sin redondear** (RNF-11): pagar el estimado redondeado al peso deja una diferencia mínima, no cero.
+- Si el pago se guardó pero no se pudo calcular la comparación, responde \`201\` igual con \`comparacion\` \`null\` (el error queda en el log del servidor): **no lo registres de nuevo** y consulta \`pagado\` y \`diferencia\` con \`GET /tarjetas/:tarjetaId/proyeccion?mes=\` del mes del pago. Repetir la petición con la misma \`Idempotency-Key\` devuelve esa misma respuesta, sin recalcular.
 
 **Reglas a tener en cuenta**
 - Se puede pagar menos o más que el estimado, en partes (varios pagos en el mes se suman), en un mes sin estimado (tarjeta vacía) o con fecha pasada o futura. El pago **no descuenta el \`saldoPendiente\`** ni se asigna a una cuota concreta.
 - Un pago equivocado no se edita: se elimina con \`DELETE /tarjetas/:tarjetaId/pagos/:id\` y se registra de nuevo.
 - **Orden de las comprobaciones:** sesión (\`401\`), formato de \`tarjetaId\`, del body y de \`X-Zona-Horaria\` (\`400\`) y, por último, la tarjeta (\`404\`, igual para una ajena o inexistente, nunca \`403\`): un body inválido no revela si la tarjeta existe.
 - **No se duplica por error:** envía un header \`Idempotency-Key\` (UUID) por acción del usuario; con la misma clave se devuelve la respuesta de la primera vez con \`Idempotent-Replayed: true\` y no se crea otra transacción. Dos pagos iguales con claves distintas son legítimos (dos pagos parciales del mismo valor).
-- La escritura es una sola: si falla, responde \`500\`, no queda nada y la misma clave se puede reintentar.
+- La escritura es una sola: si algo falla antes o al guardar, responde \`500\`, no queda nada y la misma clave se puede reintentar.
 `.trim(),
   })
   @ApiCreatedResponse({
     type: PagoRegistradoRespuestaDto,
-    description: 'Pago registrado, con la comparación del mes de su fecha ya incluyéndolo.',
+    description:
+      'Pago registrado, con la comparación del mes de su fecha ya incluyéndolo (`comparacion` es `null` si no se pudo calcular).',
   })
   @RespuestaInvalida(
     '`tarjetaId` no es válido, falta `valor` o no es un número mayor que cero con máximo 2 decimales y a lo sumo 999999999999, `fecha` no es `YYYY-MM-DD` real, `metodoPago` no es `EFECTIVO`, `DEBITO` ni `TRANSFERENCIA`, `descripcion` está vacía o pasa de 200 caracteres, algún campo opcional es `null`, `X-Zona-Horaria` no es una zona IANA válida o se envió un campo desconocido. `message` es un arreglo y no se guarda nada.',

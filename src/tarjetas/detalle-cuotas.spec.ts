@@ -205,6 +205,7 @@ describe('Detalle por compra de las cuotas vigentes de un mes', () => {
         'Compra',
       ]);
       expect(resultado).toHaveLength(3);
+      expect(detalle('2026-12', [])).toEqual([]);
     });
 
     it('CA-RF31-31 sin compras, el detalle es una lista vacía', () => {

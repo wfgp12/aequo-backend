@@ -76,7 +76,8 @@ function exigirMismoInteres(deuda: DeudaDocument, { tipoInteres, valorInteres }:
 /**
  * Deudas y préstamos recibidos (RF-34 a RF-36, RF-38). Un préstamo **es** una transacción de ingreso `DINERO_RECIBIDO`
  * con `deudaId` (ADR-014): no es ingreso propio y la deuda no guarda montos. La atomicidad entre la deuda y su
- * transacción es por compensación, como en los avances: si falla la segunda escritura se deshace la primera.
+ * transacción es por compensación, como en los avances: si falla la segunda escritura se deshace la primera, salvo
+ * que la deuda nueva ya tenga el préstamo de otra petición.
  * ponytail: las escrituras sobre una misma deuda van en una fila en memoria, que solo protege con un único proceso; un
  * corte entre las dos escrituras o varias instancias piden transacciones de MongoDB. Los abonos (6.2.1) deben pasar por
  * la misma fila.
@@ -107,7 +108,7 @@ export class DeudasService {
     return registrado ?? this.registrarPrestamo(usuarioId, dto);
   }
 
-  /** Guarda la transacción del préstamo; si falla y la deuda se acababa de crear, la deshace. */
+  /** Guarda la transacción del préstamo; si falla y la deuda se acababa de crear, intenta deshacerla. */
   private async guardarPrestamo(
     deuda: DeudaDocument,
     dto: RegistrarPrestamoDto,
@@ -126,9 +127,19 @@ export class DeudasService {
       });
       return { deudaCreada, deuda: aDeudaRespuesta(deuda), prestamo: aPrestamoRespuesta(prestamo) };
     } catch (error) {
-      if (deudaCreada) await this.deudas.deleteOne({ _id: deuda._id });
+      if (deudaCreada) await this.deshacerDeudaNueva(deuda);
       throw error;
     }
+  }
+
+  /**
+   * Borra la deuda solo si quedó sin préstamos: otra petición pudo encontrarla y guardar el suyo. Va en la fila de la
+   * deuda, así espera a las que ya están guardando, y las que lleguen después ven que no existe y empiezan de nuevo.
+   */
+  private deshacerDeudaNueva({ id, _id, usuarioId }: DeudaDocument): Promise<void> {
+    return this.enFila(id, async () => {
+      if (!(await this.transacciones.exists({ usuarioId, deudaId: _id }))) await this.deudas.deleteOne({ _id });
+    });
   }
 
   /**

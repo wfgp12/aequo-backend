@@ -893,3 +893,51 @@ El saldo no se redondea, así que un abono de la cifra mostrada (al peso) puede 
 - **RF-36:** CA-RF36-15 a CA-RF36-20.
 - **RF-38:** CA-RF38-01 a CA-RF38-08.
 - **Total:** 14 criterios.
+
+---
+
+## Corrección del 6.1.2 — Deshacer una deuda nueva no deja préstamos huérfanos (RF-34, RF-35)
+
+Estado: Aprobado por el desarrollador el 2026-11-28 (opción A en todas las decisiones)
+
+### El fallo
+
+Llegan casi a la vez dos préstamos de un acreedor sin deuda. El primero crea la deuda; el segundo la encuentra y guarda su préstamo (`201`). Si falla el guardado del primero, su deshecha borra la deuda y el préstamo del segundo queda apuntando a una deuda que no existe.
+
+**Regla:** la deuda recién creada solo se deshace si no quedó ningún préstamo de ella, sea cual sea el orden en que se crucen las dos peticiones. El caso de un único préstamo que falla ya lo cubre CA-RF34-32, que no cambia (como CA-RF34-35 y CA-RF35-05).
+
+### Decisiones aprobadas por el desarrollador (2026-11-28)
+
+> Decisión aprobada: **D1 — con qué datos queda la deuda que sobrevive.** (A) **Recomendada:** conserva el `acreedor` y el interés con que se creó, aunque esa petición haya fallado; la respuesta del segundo préstamo los muestra. (B) Reescribirla con los datos del segundo: una escritura más que también puede fallar.
+
+> Decisión aprobada: **D2 — si el fallo ocurre antes de que el segundo guarde.** (A) **Recomendada:** no se fija si el segundo conserva la deuda que había encontrado o termina en una nueva (`deudaCreada`, `deuda.id`, y con ello el nombre o el interés, pueden salir de cualquiera de las dos peticiones); solo que responde `201` y su deuda existe. (B) Exigir uno de los dos resultados: ata las pruebas a cómo se resuelva el cruce.
+
+> Decisión aprobada: **D3 — alcance de la garantía.** (A) **Recomendada:** con una sola instancia del servidor, como CA-RF34-35 (hoy Render corre una). (B) También con varias instancias o cortes entre las dos escrituras: exige transacciones de MongoDB, que es otro paquete.
+
+Datos: usuario A sin deudas. **Primero:** `{ "acreedor": "Juan Pérez", "monto": 500000, "fecha": "2026-11-10" }`. **Segundo:** `{ "acreedor": "juan pérez", "monto": 200000, "fecha": "2026-11-11" }`.
+
+### CA-RF34-36 — Falla el primero después de que el segundo guardó: la deuda se queda
+
+- **Dado** el primero con `TASA` `0,02`, el segundo sin indicar interés, y que el segundo encuentra la deuda creada por el primero y guarda su préstamo antes de que falle el guardado del primero
+- **Cuando** terminan las dos peticiones y A consulta `GET /deudas`
+- **Entonces** el primero responde `500` y el segundo `201` con `deudaCreada` `false`; queda una sola deuda («Juan Pérez», `TASA` `0,02`) con un solo préstamo, el de 200000 (`prestado` 200000), y su `deudaId` es el de esa deuda
+
+> Decisión D1.
+
+### CA-RF34-37 — Falla el primero antes de que el segundo guarde: el segundo no queda huérfano
+
+- **Dado** que el segundo ya encontró la deuda creada por el primero, y el guardado del primero falla antes de que el segundo guarde el suyo (ninguno indica interés)
+- **Cuando** terminan las dos peticiones
+- **Entonces** el primero responde `500` y el segundo `201`; hay exactamente una deuda de ese acreedor, es la `deuda.id` de la respuesta, y exactamente una transacción, la del segundo, con ese `deudaId`
+
+> Decisión D2.
+
+### CA-RF34-38 — Si fallan los dos, no queda nada
+
+- **Dado** los dos préstamos cruzados como en CA-RF34-36 o CA-RF34-37 (el segundo encuentra la deuda del primero), y que fallan los dos guardados, en cualquier orden
+- **Cuando** terminan las dos peticiones, y A registra después el primero sin fallos
+- **Entonces** las dos responden `500` y no queda ninguna deuda ni transacción; el registro posterior responde `201` con `deudaCreada` `true`
+
+### Índice de criterios de la corrección
+
+- **RF-34:** CA-RF34-36 a CA-RF34-38. Total: 3 criterios.
