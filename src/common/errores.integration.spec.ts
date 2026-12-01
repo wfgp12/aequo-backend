@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { Logger } from '@nestjs/common';
+import {
+  BadGatewayException,
+  GatewayTimeoutException,
+  Logger,
+  NotImplementedException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import mongoose from 'mongoose';
 import {
   cuerpoDeError,
@@ -600,6 +606,30 @@ describe('Formato de las respuestas de error (integración)', () => {
       expect(status).toBe(500);
       expect(textoDelLog(log)).toContain(SECRETO);
       expect(body).toStrictEqual(cuerpoDeError(500, 'Internal server error', 'ERROR_INTERNO', REINTENTA_LUEGO));
+    });
+
+    it.each([
+      [501, 'Not Implemented', NotImplementedException],
+      [502, 'Bad Gateway', BadGatewayException],
+      [503, 'Service Unavailable', ServiceUnavailableException],
+      [504, 'Gateway Timeout', GatewayTimeoutException],
+    ])('CA-ERR-13 un %i responde con error «%s», sin detalles, y queda en el log', async (estado, nombre, Excepcion) => {
+      const log = espiarLog();
+      vi.spyOn(e.tarjetas, 'find').mockImplementation(() => {
+        throw new Excepcion(SECRETO);
+      });
+
+      const { status, body } = await e.enviar('get', '/tarjetas');
+
+      expect(status).toBe(estado);
+      expect(textoDelLog(log)).toContain(SECRETO);
+      expect(body).toStrictEqual({
+        statusCode: estado,
+        error: nombre,
+        message: 'Internal server error',
+        code: 'ERROR_INTERNO',
+        action: REINTENTA_LUEGO,
+      });
     });
 
     it('CA-ERR-08 sin categoría de respaldo responde el 500 genérico, registra el motivo y no borra nada', async () => {

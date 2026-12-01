@@ -38,6 +38,8 @@ Se aprobó la opción recomendada en D1 a D7; los criterios de abajo ya las refl
 > Decisión aprobada: **D2 — Textos de `action`: los del contrato**, salvo `DEUDA_CON_ABONOS`, que queda sin `action` hasta 6.2 porque todavía no hay ningún endpoint de abonos.
 
 > Decisión aprobada: **D3 — Un `500` lleva siempre `error` «Internal Server Error» y `message` «Internal server error»** (el texto de hoy). El texto en español para el usuario va en `action`.
+>
+> Precisión aprobada (D8, 2026-11-28): el `error` «Internal Server Error» es solo del `500`; los demás `5xx` llevan el nombre de su estado (CA-ERR-13).
 
 > Decisión aprobada: **D4 — Los `413` y `415` ganan `error`** con el nombre del estado («Payload Too Large», «Unsupported Media Type»), con el `message` de hoy.
 
@@ -134,6 +136,8 @@ En los `404`, un dato de otro usuario responde exactamente lo mismo que uno inex
 - **Entonces** responde `500` con exactamente `statusCode` 500, `error` «Internal Server Error», `message` «Internal server error», `code` `ERROR_INTERNO` y `action` «Inténtalo de nuevo en unos minutos»: ni el texto del error, ni la traza ni su tipo aparecen en la respuesta, y el error original queda registrado con el `Logger` de Nest en nivel `error`
 
 > Decisiones D2 y D3.
+>
+> Cambio aprobado (D8, 2026-11-28): este criterio vale tal cual para el `500`; los otros `5xx` se rigen por CA-ERR-13.
 
 ### CA-ERR-08 — Un 500 lanzado por la aplicación tampoco filtra su mensaje
 
@@ -180,3 +184,42 @@ En los `404`, un dato de otro usuario responde exactamente lo mismo que uno inex
 ## Índice de criterios del paquete 8.3.8
 
 - **CA-ERR-01 a CA-ERR-12.** Total: 12 criterios (CA-ERR-04 se prueba con un caso por fila).
+
+---
+
+## Corrección del 8.3.8 — Etiqueta de los 5xx y descripción general
+
+Estado: Aprobado por el desarrollador el 2026-11-28 (opción A en todas las decisiones)
+
+### El fallo
+
+Un `5xx` distinto de `500` responde, por ejemplo, `statusCode` 503 con `error` «Internal Server Error». Además, la descripción general de Swagger tiene tres imprecisiones.
+
+### Decisiones aprobadas por el desarrollador (2026-11-28)
+
+> Decisión aprobada: **D8 — `error` de los `5xx`.** (A) **Recomendada:** el nombre del estado que de verdad se envía; `message`, `code` y `action` son los genéricos de hoy para todo `5xx`. (B) Dejarlo como está y documentarlo: `statusCode` y `error` seguirían contradiciéndose. Con A hay que corregir la fila `ERROR_INTERNO` de `coordinacion/contratos/errores.md`, que dice `error` «Internal Server Error» para todo `5xx`.
+
+> Decisión aprobada: **D9 — cómo nombra la descripción los endpoints con zona horaria.** (A) **Recomendada:** listarlos todos y decir qué decide en cada grupo, y probarlo contra los que declaran el header en el documento (un endpoint nuevo que falte hace fallar la prueba). (B) Decir «los endpoints que documentan `X-Zona-Horaria`» sin nombrarlos.
+
+### CA-ERR-13 — Un 5xx distinto de 500 lleva el nombre de su estado y tampoco filtra detalles
+
+- **Dado** que una dependencia falla con una excepción HTTP `501`, `502`, `503` o `504` cuyo texto trae un dato interno (como el de CA-ERR-07)
+- **Cuando** el usuario hace una petición que pasa por ahí
+- **Entonces** responde ese estado con exactamente `statusCode`, `error` («Not Implemented», «Bad Gateway», «Service Unavailable» o «Gateway Timeout»), `message` «Internal server error», `code` `ERROR_INTERNO` y `action` «Inténtalo de nuevo en unos minutos»; nada del texto interno sale en la respuesta y el error queda en el log en nivel `error`
+
+> Decisión D8.
+
+### CA-ERR-14 — La descripción general es exacta
+
+- **Dado** la descripción general de Swagger
+- **Cuando** se lee
+- **Entonces**:
+  - la garantía de «sin detalles del fallo» cubre todo `5xx`, no solo el `500`;
+  - el `401` sin token válido se afirma de las **rutas protegidas que existen**, y dice que una ruta o método que no existe responde `404` `RUTA_NO_ENCONTRADA`;
+  - la convención de zona horaria nombra todos los endpoints que aceptan `X-Zona-Horaria`: `GET /reportes/periodo`, `GET /reportes/categorias`, `GET /ahorro/progreso` y `GET /tarjetas/:tarjetaId/proyeccion` (decide el mes actual cuando no se indica periodo); `POST /tarjetas/:tarjetaId/compras`, `…/avances` y `…/pagos` (decide la `fecha` por defecto); y `GET /deudas` (hasta qué día corre el interés). Sin el header se usa UTC y un nombre inválido responde `400`
+
+> Decisión D9.
+
+### Índice de criterios de la corrección
+
+- **CA-ERR-13 y CA-ERR-14.** Total: 2 criterios. Precisa D3 y CA-ERR-07 (solo el `500`).
