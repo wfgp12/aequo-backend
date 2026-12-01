@@ -325,8 +325,9 @@ export class ColeccionEnMemoria {
   findOne(filtro: Doc = {}) {
     return new Consulta<any>(async (consulta) => {
       await this.turno('leer');
-      const primero = this.registros.find((r) => coincide(r, filtro, this.pliega(consulta)));
-      return primero ? this.resultado(consulta, [primero])[0] : null;
+      // Como en MongoDB, `.sort()` decide cuál es «el primero»: se ordena antes de quedarse con uno.
+      const coincidencias = this.registros.filter((r) => coincide(r, filtro, this.pliega(consulta)));
+      return this.resultado(consulta, coincidencias)[0] ?? null;
     });
   }
 
