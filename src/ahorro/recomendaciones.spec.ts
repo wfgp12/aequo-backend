@@ -364,6 +364,25 @@ describe('Recomendaciones de ahorro (RF-46)', () => {
     });
   });
 
+  describe('agregados en refuerzo', () => {
+    it('CA-RF46-30 entre varias disparadas gana la de mayor aumento aunque no sea la primera', () => {
+      const arriendo = categoria('Arriendo', 1000000, 1300000);
+      const mercado = categoria('Mercado', 400000, 800000);
+
+      for (const gastoPorCategoria of [[arriendo, mercado], [mercado, arriendo]]) {
+        const disparada = unica(mesBase({ gastoPorCategoria }), CodigoRecomendacion.CATEGORIA_DISPARADA);
+
+        expect(disparada.datos).toMatchObject({ nombre: 'Mercado', aumento: 400000, porcentajeAumento: 100 });
+      }
+    });
+
+    it('CA-RF46-31 meta de monto 0 con ahorro del mes negativo no genera aviso de meta', () => {
+      expect(
+        generarRecomendaciones({ ingresoPropio: 0, egresos: 500000, montoMeta: 0, gastoPorCategoria: [] }),
+      ).toEqual([]);
+    });
+  });
+
   describe('varios avisos a la vez y orden', () => {
     it('CA-RF46-25 sin meta, gastando más de lo que ganas y con una categoría disparada', () => {
       const lista = generarRecomendaciones({

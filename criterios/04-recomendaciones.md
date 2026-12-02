@@ -255,3 +255,20 @@ Salvo que un criterio diga otra cosa, «el mes base» es el de `criterios/04-aho
 - **Dado** el mes base con meta de 1.554.700 y sin categorías
 - **Cuando** se genera la lista
 - **Entonces** el `META_EN_RIESGO` tiene `faltante` 1.254.700 y `mensaje` `Tu meta de ahorro está en riesgo: te faltan $1.254.700 para cubrirla.`
+
+
+### Agregados en refuerzo (pendientes de aprobación)
+
+> Agregado en refuerzo: los dos criterios siguientes aún no están aprobados por el desarrollador (pendiente de aprobación). Verifican comportamientos ya fijados por D5/D6/D7 y ADR-0015 que ningún criterio anterior comprobaba.
+
+#### CA-RF46-30 — Entre varias categorías disparadas gana la de mayor aumento aunque no sea la primera
+
+- **Dado** el mes base con meta de 250.000 y dos categorías disparadas: `Arriendo` de 1.000.000 a 1.300.000 (+300.000, 30 %) y `Mercado` de 400.000 a 800.000 (+400.000, 100 %)
+- **Cuando** se genera la lista con `Arriendo` primero y, en otra llamada, con `Mercado` primero
+- **Entonces** en ambas hay un solo `CATEGORIA_DISPARADA` y es el de `Mercado` (`aumento` 400.000, `porcentajeAumento` 100): se elige por mayor aumento en pesos, no por posición en la entrada (ADR-0015)
+
+#### CA-RF46-31 — Meta de monto 0 con ahorro del mes negativo no genera aviso de meta
+
+- **Dado** `ingresoPropio` 0, `egresos` 500.000, `montoMeta` 0 y sin categorías (`ahorroDelMes` −500.000)
+- **Cuando** se genera la lista
+- **Entonces** devuelve exactamente la lista vacía `[]`: ni `META_EN_RIESGO` (D7: una meta de monto 0 no tiene nada que cubrir, aunque `ahorroDelMes` sea menor que 0), ni `GASTOS_SUPERAN_INGRESO` (D6: con ingreso propio 0 no aplica), ni `SIN_META` (la meta existe)
