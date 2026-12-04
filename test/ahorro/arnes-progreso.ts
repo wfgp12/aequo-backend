@@ -10,12 +10,14 @@ import { AuthModule } from '../../src/auth/auth.module.js';
 import { FIREBASE_AUTH } from '../../src/auth/firebase-auth.provider.js';
 import { TokenService } from '../../src/auth/token.service.js';
 import { Categoria } from '../../src/categorias/categoria.schema.js';
+import { ErroresModule } from '../../src/common/errores.module.js';
 import { crearValidationPipe } from '../../src/common/validation-pipe.js';
 import { Idempotencia } from '../../src/idempotencia/idempotencia.schema.js';
 import { ReportesModule } from '../../src/reportes/reportes.module.js';
 import { Transaccion } from '../../src/transacciones/transaccion.schema.js';
 import { TransaccionesModule } from '../../src/transacciones/transacciones.module.js';
 import { Usuario } from '../../src/usuarios/usuario.schema.js';
+import { ComprasEnMemoria } from '../tarjetas/colecciones-compras.js';
 import {
   IdempotenciasEnMemoria,
   MetasEnMemoria,
@@ -72,6 +74,10 @@ export interface EntornoProgreso {
   app: INestApplication;
   metas: MetasConAgregacion;
   transacciones: TransaccionesEnMemoria;
+  /** Categorías en memoria: las generales («Otros») y las que agregue la prueba. */
+  categorias: CategoriasEnMemoria;
+  /** Compras con tarjeta en memoria (`comprascredito`), para comprobar que no cambian el gasto por categoría. */
+  compras: ComprasEnMemoria;
   /** Token del usuario A (USUARIO_ID). Se vuelve a emitir con `hoyEs`. */
   token: string;
   /** Token del usuario B (OTRO_USUARIO_ID). */
@@ -82,6 +88,10 @@ export interface EntornoProgreso {
   progreso(consulta?: string, opciones?: OpcionesDePeticion): request.Test;
   /** `GET /ahorro/acumulado` con la query opcional (`'hasta=2026-09'`). */
   acumulado(consulta?: string, opciones?: OpcionesDePeticion): request.Test;
+  /** `GET /ahorro/recomendaciones` con la query opcional (`'mes=2026-11'`). */
+  recomendaciones(consulta?: string, opciones?: OpcionesDePeticion): request.Test;
+  /** `GET /reportes/categorias` con la query opcional. */
+  reporteCategorias(consulta?: string, opciones?: OpcionesDePeticion): request.Test;
   /** `GET /reportes/periodo` con la query opcional. */
   reporte(consulta?: string, opciones?: OpcionesDePeticion): request.Test;
   /** `PATCH /ahorro/metas/:id`. */
@@ -96,6 +106,10 @@ export interface EntornoProgreso {
   hoyEs(iso: string): void;
   ingreso(fecha: string, monto: number, usuarioId?: string): Doc;
   egreso(fecha: string, monto: number, usuarioId?: string): Doc;
+  /** Egreso ordinario de una categoría (el id que devolvió `categoria`; un id inexistente simula una categoría que ya no se encuentra). */
+  egresoEn(categoriaId: string, fecha: string, monto: number, usuarioId?: string): Doc;
+  /** Agrega una categoría personal (`usuarioId` por defecto el del usuario A) y devuelve su id. */
+  categoria(nombre: string, usuarioId?: string): string;
   pagoTarjeta(fecha: string, monto: number, usuarioId?: string): Doc;
   abonoDeuda(fecha: string, monto: number, usuarioId?: string): Doc;
   dineroRecibido(fecha: string, monto: number, usuarioId?: string): Doc;
@@ -103,14 +117,19 @@ export interface EntornoProgreso {
   sembrarMesBase(usuarioId?: string): void;
 }
 
-/** Monta una aplicación nueva antes de cada prueba y la cierra después. Devuelve el entorno (se rellena en `beforeEach`). */
-export function usarEntornoProgreso(): EntornoProgreso {
+/**
+ * Monta una aplicación nueva antes de cada prueba y la cierra después. Devuelve el entorno (se rellena en `beforeEach`).
+ * Con `conErrores`, la aplicación incluye `ErroresModule` y responde los errores con el formato estándar (`code`, `action`).
+ */
+export function usarEntornoProgreso({ conErrores = false } = {}): EntornoProgreso {
   const entorno = {} as EntornoProgreso;
 
   beforeEach(async () => {
     vi.stubEnv('JWT_SECRET', SECRETO_JWT);
     const metas = new MetasConAgregacion();
     const transacciones = new TransaccionesEnMemoria();
+    const categorias = new CategoriasEnMemoria();
+    const compras = new ComprasEnMemoria();
     const modulo = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }),
@@ -118,6 +137,7 @@ export function usarEntornoProgreso(): EntornoProgreso {
         AhorroModule,
         TransaccionesModule,
         ReportesModule,
+        ...(conErrores ? [ErroresModule] : []),
       ],
     })
       .overrideProvider(getModelToken(Usuario.name))
@@ -128,9 +148,9 @@ export function usarEntornoProgreso(): EntornoProgreso {
       .useValue(transacciones)
       // 5.2.3: CategoriasModule registra también el modelo CompraCredito (reasigna sus compras al eliminar una categoría).
       .overrideProvider(getModelToken('CompraCredito'))
-      .useValue({})
+      .useValue(compras)
       .overrideProvider(getModelToken(Categoria.name))
-      .useValue(new CategoriasEnMemoria())
+      .useValue(categorias)
       .overrideProvider(getModelToken(Idempotencia.name))
       .useValue(new IdempotenciasEnMemoria())
       .overrideProvider(FIREBASE_AUTH)
@@ -156,6 +176,8 @@ export function usarEntornoProgreso(): EntornoProgreso {
       app,
       metas,
       transacciones,
+      categorias,
+      compras,
       token: tokens.generar(USUARIO_ID),
       tokenOtro: tokens.generar(OTRO_USUARIO_ID),
       tokenDe: (usuarioId: string) => tokens.generar(usuarioId),
@@ -163,6 +185,10 @@ export function usarEntornoProgreso(): EntornoProgreso {
         conSesion(request(app.getHttpServer()).get(ruta('/ahorro/progreso', consulta)), opciones),
       acumulado: (consulta = '', opciones?: OpcionesDePeticion) =>
         conSesion(request(app.getHttpServer()).get(ruta('/ahorro/acumulado', consulta)), opciones),
+      recomendaciones: (consulta = '', opciones?: OpcionesDePeticion) =>
+        conSesion(request(app.getHttpServer()).get(ruta('/ahorro/recomendaciones', consulta)), opciones),
+      reporteCategorias: (consulta = '', opciones?: OpcionesDePeticion) =>
+        conSesion(request(app.getHttpServer()).get(ruta('/reportes/categorias', consulta)), opciones),
       reporte: (consulta = '', opciones?: OpcionesDePeticion) =>
         conSesion(request(app.getHttpServer()).get(ruta('/reportes/periodo', consulta)), opciones),
       editarMeta: (id: string, cuerpo: unknown, opciones?: OpcionesDePeticion) =>
@@ -191,6 +217,13 @@ export function usarEntornoProgreso(): EntornoProgreso {
         movimiento(usuarioId, fecha, monto, { tipo: 'INGRESO' }),
       egreso: (fecha: string, monto: number, usuarioId = USUARIO_ID) =>
         movimiento(usuarioId, fecha, monto, { tipo: 'EGRESO' }),
+      egresoEn: (categoriaId: string, fecha: string, monto: number, usuarioId = USUARIO_ID) =>
+        movimiento(usuarioId, fecha, monto, { tipo: 'EGRESO', categoriaId: new ObjectId(categoriaId) }),
+      categoria: (nombre: string, usuarioId = USUARIO_ID) => {
+        const _id = new ObjectId();
+        categorias.docs.push({ _id, usuarioId: new ObjectId(usuarioId), nombre, tipo: 'EGRESO', esPredeterminada: false });
+        return _id.toString();
+      },
       pagoTarjeta: (fecha: string, monto: number, usuarioId = USUARIO_ID) =>
         movimiento(usuarioId, fecha, monto, {
           tipo: 'EGRESO',
