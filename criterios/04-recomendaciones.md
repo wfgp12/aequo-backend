@@ -496,6 +496,8 @@ Salvo que un criterio diga otra cosa, «el mes base» es `2026-11` del usuario A
 - **Cuando** consulta `2026-11`
 - **Entonces** responde exactamente `[ META_CUBIERTA ]`: la compra con tarjeta no cuenta en el gasto por categoría, igual que en `GET /reportes/categorias` (ni en `egresos`, ADR-014); incluirla en ambos endpoints queda para un paquete aparte
 
+> **Sin vigencia desde el paquete 3.1.5** (aprobado): ese paquete incluye las compras con tarjeta en el gasto por categoría de ambos endpoints. Lo reemplaza CA-RF46-64; su prueba se reescribió con ese ID.
+
 #### CA-RF46-62 — En enero se lee exactamente diciembre del año previo, no el mes actual ni otro cercano
 
 > Agregado en refuerzo, pendiente de aprobación. Complementa a CA-RF46-50, que usa 2027-01 y diciembre de 2026: con un reloj en diciembre de 2026 un `mes` vacío (el mes actual) daba el mismo resultado.
@@ -541,3 +543,96 @@ Salvo que un criterio diga otra cosa, «el mes base» es `2026-11` del usuario A
 - **Entonces** cumple lo siguiente. La prueba `src/ahorro/recomendaciones-swagger.spec.ts` comprueba la etiqueta `ahorro`, las respuestas 200, 400, 401 y 500, el parámetro `mes`, el header `X-Zona-Horaria` (y ningún `Idempotency-Key`), que la descripción menciona `/ahorro/progreso`, `/reportes/categorias`, ADR-014, el umbral «30 %», el mes anterior, la lista vacía y cada uno de los cinco `codigo`, y que `periodo`, `recomendaciones`, `codigo`, `mensaje` y `datos` tienen descripción y ejemplo, con `codigo` documentando los cinco valores de la enumeración.
 
 `src/common/swagger.spec.ts` fallará si la ruta nueva o su DTO de respuesta no tiene etiqueta (`ahorro`), resumen, descripción detallada, respuestas de error (400, 401, 500) y `description` + `example` en cada propiedad; debe documentar además el header `X-Zona-Horaria` y el parámetro `mes`. La descripción del endpoint debe explicar: de dónde salen las cifras (las mismas de `GET /ahorro/progreso` y de `GET /reportes/categorias`, regla de flujo de caja de ADR-014), el mes anterior calendario, las cinco reglas con su umbral de 30 %, que solo se avisa la categoría de mayor aumento, que `meta en riesgo` no se suma a `gastos superan ingresos`, el orden fijo de la lista, que `[]` es una respuesta válida, y el significado de las cifras de `datos` de cada `codigo` (el DTO documenta los cinco valores de `CodigoRecomendacion` y un ejemplo de `datos`). Si el cliente debe conocer reglas nuevas, se resume también en la descripción general de `src/common/swagger.ts`. No es una prueba de este paquete, pero su cumplimiento forma parte de darlo por terminado.
+
+---
+
+## Revisión por el paquete 3.1.5 — Compras con tarjeta en el gasto por categoría (RF-46)
+
+Estado: **Aprobado** por el desarrollador (decisiones F1 a F4 en la opción (R)). No reescribe lo aprobado: propone qué cambia y agrega criterios nuevos (CA-RF46-64 a 75). El detalle de la regla y las decisiones F1 a F4 están en `criterios/03-reportes.md`, paquete 3.1.5 (en especial: la compra cuenta por su `valor` completo en el mes de su `fecha`; los avances no cuentan; el contrato de las respuestas no cambia, F3).
+
+### Qué se revisó y cómo queda
+
+- **E1 (aprobada R):** «la regla usa exactamente las mismas cifras que `GET /reportes/categorias` … incluir las compras con tarjeta se resuelve en un paquete aparte para ambos endpoints a la vez». Ese paquete es el 3.1.5: la decisión **no cambia**, se cumple. Lo que deja de ser verdad es la frase «hoy sin compras con tarjeta» y el «costo de R» (quien gasta con tarjeta no recibía avisos): con 3.1.5, esos gastos sí avisan.
+- **CA-RF46-47:** las aserciones **no cambian** (con mes base, pago de tarjeta y abono, sin compras). Su paréntesis final («las compras con tarjeta dependen de E1: ver CA-RF46-57») pasa a decir «ver CA-RF46-64 a 67».
+- **CA-RF46-57 (propuesta de reemplazo, necesita tu aprobación):** hoy exige que una compra con tarjeta de Mercado de 500.000 **no** cuente (responde `[ META_CUBIERTA ]`). Con 3.1.5 la compra cuenta, así que con esos mismos datos (Mercado 600.000 en octubre; 600.000 en egresos más la compra de 500.000 en noviembre) el gasto de noviembre es 1.100.000, el aumento 500.000 (83,33 %) y la respuesta pasa a ser `[ CATEGORIA_DISPARADA, META_CUBIERTA ]`. Ese es exactamente CA-RF46-64, que **reemplaza** a CA-RF46-57: CA-RF46-57 queda sin vigencia y su prueba en `src/ahorro/recomendaciones-categorias.integration.spec.ts` se reescribe como la de CA-RF46-64.
+- **CA-RF46-61 (Swagger):** se agrega que la descripción de `GET /ahorro/recomendaciones` dice que el gasto por categoría incluye las compras con tarjeta (ver CA-RF46-75). La prueba `src/ahorro/recomendaciones-swagger.spec.ts` se amplía.
+- **Criterios de 4.2.1 (función pura), D1 a D12, CA-RF46-01 a 31, CA-RF46-32 a 56 y 58 a 63:** sin cambio. La función ya recibe `gastoPorCategoria` sin saber de dónde sale; `ingresoPropio`, `egresos`, `montoMeta` y `ahorroDelMes` **no** cambian (una compra no es una transacción, ADR-014).
+- **Nota de CA-RF46-53 (E2):** «Sin categoría» sigue excluida; ahora también cuando viene de una compra (CA-RF46-70).
+
+### Mes base y convenciones
+
+Las del paquete 4.2.2 (mes base `2026-11` del usuario A; octubre sin movimientos; «con meta de 250.000» = meta `MONTO_FIJO`). Las compras son de la tarjeta «Visa» del usuario, `COMPRA` salvo que digan `AVANCE`; el monto que cuenta es el `valor` y el mes el de su `fecha`. «Responde exactamente» significa `200` y que la lista no trae otra recomendación.
+
+### Criterios nuevos
+
+#### CA-RF46-64 — Una categoría que sube 30 % o más por compras con tarjeta se avisa (reemplaza a CA-RF46-57)
+
+- **Dado** el mes base con meta de 250.000, `Mercado` de 600.000 en egresos ordinarios en octubre, y en noviembre, además de sus egresos de 600.000, una compra de `Mercado` de 500.000 (a 12 cuotas, registrada en `comprascredito`)
+- **Cuando** consulta `GET /ahorro/recomendaciones?mes=2026-11`
+- **Entonces** responde exactamente, en este orden, `CATEGORIA_DISPARADA` y `META_CUBIERTA`; el primero tiene `datos` `{ categoriaId: <id de Mercado>, nombre: 'Mercado', gastoMes: 1100000, gastoMesAnterior: 600000, aumento: 500000, porcentajeAumento: 83,33… }` (`toBeCloseTo(83.3333, 4)`) y `mensaje` `Tu gasto en Mercado subió $500.000 (83 %) frente al mes anterior.`; la `META_CUBIERTA` sigue con `ahorroDelMes` 300.000 (la compra no afecta el balance)
+
+#### CA-RF46-65 — Una categoría que solo tiene compras con tarjeta también se compara
+
+- **Dado** el mes base con meta de 250.000 y la categoría `Salud` con una compra de 100.000 en octubre y otra de 150.000 en noviembre, sin egresos ordinarios de `Salud`
+- **Cuando** consulta `2026-11`
+- **Entonces** responde exactamente un `CATEGORIA_DISPARADA` de `Salud` (`gastoMesAnterior` 100.000, `gastoMes` 150.000, `aumento` 50.000, `porcentajeAumento` 50) y un `META_CUBIERTA` con `ahorroDelMes` 300.000
+
+#### CA-RF46-66 — El mes anterior también suma las compras con tarjeta
+
+- **Dado** el mes base con meta de 250.000, una compra de `Mercado` de 400.000 en octubre (sin egresos ordinarios de `Mercado` ese mes) y los 600.000 de egresos ordinarios de `Mercado` en noviembre
+- **Cuando** consulta `2026-11`
+- **Entonces** el `CATEGORIA_DISPARADA` de `Mercado` trae `gastoMesAnterior` 400.000, `gastoMes` 600.000, `aumento` 200.000 y `porcentajeAumento` 50 (igual que CA-RF46-46, con el mes anterior en compras)
+
+#### CA-RF46-67 — El gasto por categoría es el de `GET /reportes/categorias` con compras presentes
+
+- **Dado** el mes base con meta de 250.000, `Mercado` de 400.000 en egresos ordinarios y una compra de `Mercado` de 100.000 en octubre; en noviembre una compra de `Mercado` de 300.000, un `PAGO_TARJETA` de 900.000, un `ABONO_DEUDA` de 800.000 y un avance de 700.000 (con su transacción `DINERO_RECIBIDO`)
+- **Cuando** consulta `GET /reportes/categorias` de `2026-10` y de `2026-11`, y luego `GET /ahorro/recomendaciones?mes=2026-11`
+- **Entonces** `datos.gastoMesAnterior` (500.000) es el `total` de `Mercado` en el reporte de octubre y `datos.gastoMes` (900.000) el de noviembre; el pago de tarjeta, el abono y el avance no cambian el resultado (CA-RF46-47, ahora con compras)
+
+#### CA-RF46-68 — Un avance no genera aviso de categoría
+
+- **Dado** el mes base con meta de 250.000, un avance en efectivo de 300.000 en octubre y otro de 900.000 en noviembre (cada uno con su transacción `DINERO_RECIBIDO` y su compra `AVANCE` en la categoría de respaldo «Otros egresos»)
+- **Cuando** consulta `2026-11`
+- **Entonces** responde exactamente `[ META_CUBIERTA ]`: ningún `CATEGORIA_DISPARADA` de «Otros egresos» (un avance es dinero recibido, no gasto: ADR-014)
+
+#### CA-RF46-69 — Las compras no cambian el ingreso propio, los egresos ni la meta
+
+- **Dado** el mes base con una meta `PORCENTAJE` de 20 (en riesgo, `faltante` 300.000) y una compra de `Hogar` de 2.000.000 en noviembre
+- **Cuando** consulta `GET /ahorro/recomendaciones?mes=2026-11` y `GET /ahorro/progreso?mes=2026-11`
+- **Entonces** `recomendaciones` incluye exactamente un `META_EN_RIESGO` con `datos` `{ montoMeta: 600000, ahorroDelMes: 300000, faltante: 300000 }` y ningún `GASTOS_SUPERAN_INGRESO`; el progreso sigue con `egresos` 2.700.000 y `ahorroDelMes` 300.000 (las compras no son egresos hasta que se paga la tarjeta)
+
+#### CA-RF46-70 — Una compra cuya categoría no se encuentra no genera aviso de categoría
+
+- **Dado** el mes base con meta de 250.000 y compras de 100.000 en octubre y de 300.000 en noviembre cuyo `categoriaId` no corresponde a ninguna categoría (el reporte por categoría las reúne en `Sin categoría`)
+- **Cuando** consulta `2026-11`
+- **Entonces** responde exactamente `[ META_CUBIERTA ]`: ningún `CATEGORIA_DISPARADA` con nombre `Sin categoría` ni con `categoriaId` `null` (E2)
+
+#### CA-RF46-71 — Las compras de otro usuario no cuentan
+
+- **Dado** el mes base del usuario A con meta de 250.000, y el usuario B con compras en octubre y noviembre con gran aumento en una categoría suya y en una categoría general (`Mercado`)
+- **Cuando** A consulta `2026-11`
+- **Entonces** responde lo de CA-RF46-37 (nada de B)
+
+#### CA-RF46-72 — El umbral de 30 % es exacto con gasto de las dos fuentes
+
+- **Dado** el mes base con meta de 250.000 al que se le suma, en noviembre, un egreso ordinario de `Hogar` de 100.000 y una compra de `Hogar` de 160.000 (con un ingreso ordinario adicional de 100.000 para que `ahorroDelMes` siga en 300.000) y, en octubre, una compra de `Hogar` de 200.000; y, en otro caso, lo mismo con la compra de noviembre de 159.999
+- **Cuando** consulta `2026-11` en cada caso
+- **Entonces** el primero incluye un `CATEGORIA_DISPARADA` de `Hogar` con `gastoMes` 260.000, `aumento` 60.000 y `porcentajeAumento` 30; el segundo responde exactamente `[ META_CUBIERTA ]` (como CA-RF46-48)
+
+#### CA-RF46-73 — Con empate en pesos, el gasto del mes incluye las compras (E5)
+
+- **Dado** el mes `2026-11` con meta de 250.000 y dos categorías con el mismo aumento de 100.000: `Salud` con una compra de 300.000 en octubre y otra de 400.000 en noviembre, y `Ocio` con egresos ordinarios de 100.000 en octubre y de 200.000 en noviembre (con un ingreso ordinario adicional de 200.000 en noviembre); y, en otro caso, `Ocio` y `Alimentación` ambas de 100.000 a 200.000, la primera con compras y la segunda con egresos ordinarios
+- **Cuando** consulta el mes varias veces en cada caso, creando las categorías y los movimientos en distinto orden
+- **Entonces** el primer caso avisa siempre `Salud` (mayor gasto del mes, contando compras); el segundo avisa siempre `Alimentación` (mismo gasto, nombre primero); nunca depende del orden de creación ni de la fuente del gasto
+
+#### CA-RF46-74 — Registrar o eliminar una compra se refleja de inmediato
+
+- **Dado** el mes base con meta de 250.000, `Mercado` de 600.000 en egresos ordinarios en octubre y noviembre (responde `[ META_CUBIERTA ]`)
+- **Cuando** el usuario registra una compra de `Mercado` de 500.000 en noviembre con `POST /tarjetas/:tarjetaId/compras` y consulta, y luego la elimina con `DELETE` y consulta de nuevo
+- **Entonces** tras registrarla responde `[ CATEGORIA_DISPARADA, META_CUBIERTA ]` (`Mercado` de 600.000 a 1.100.000) y tras eliminarla vuelve a `[ META_CUBIERTA ]`, sin valores guardados que se queden viejos
+
+#### CA-RF46-75 — La documentación menciona las compras con tarjeta
+
+- **Dado** la documentación OpenAPI generada
+- **Cuando** se revisa `GET /ahorro/recomendaciones` y la etiqueta `ahorro` (en `src/common/swagger.ts`)
+- **Entonces** la descripción del endpoint dice que el gasto por categoría incluye las compras con tarjeta de crédito (por su valor completo, en el mes de su fecha; los avances no cuentan) porque usa las mismas cifras que `GET /reportes/categorias`, y que las compras no cambian `ahorroDelMes`; y la descripción de la etiqueta `ahorro` (que hoy dice solo «el gasto por categoría de `/reportes/categorias`») lo recoge. La prueba `src/ahorro/recomendaciones-swagger.spec.ts` lo comprueba, ignorando mayúsculas y tildes (amplía CA-RF46-61)

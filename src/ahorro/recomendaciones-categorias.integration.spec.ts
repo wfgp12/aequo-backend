@@ -213,30 +213,29 @@ describe('GET /ahorro/recomendaciones: gasto por categoría y mes anterior (RF-4
     cerca(body.recomendaciones[2].datos.porcentajeAumento, 100);
   });
 
-  it('CA-RF46-57 las compras con tarjeta no cuentan en el gasto por categoría (E1)', async () => {
+  // CA-RF46-57 («las compras con tarjeta no cuentan», E1) quedó sin vigencia con el paquete 3.1.5: lo reemplaza CA-RF46-64.
+  it('CA-RF46-64 una categoría que sube 30 % o más por compras con tarjeta se avisa (reemplaza a CA-RF46-57)', async () => {
     const { mercado } = sembrarMesBaseConCategorias(entorno);
     await metaFija(250_000);
     entorno.egresoEn(mercado, '2026-10-15', 600_000);
-    await entorno.compras.create({
-      usuarioId: new ObjectId(USUARIO_ID),
-      tarjetaId: new ObjectId(),
-      categoriaId: new ObjectId(mercado),
-      tipo: 'COMPRA',
-      descripcion: 'Mercado con tarjeta',
-      valor: 500_000,
-      cuotas: 1,
-      fecha: new Date('2026-11-12T00:00:00.000Z'),
-      primerPago: new Date('2026-12-01T00:00:00.000Z'),
-      tasaEAAplicada: 0,
-      cuotaUnicaSinInteres: false,
-    });
+    await entorno.compraEn(mercado, '2026-11-12', 500_000);
     expect(entorno.compras.docs).toHaveLength(1);
 
-    const reporte = (await entorno.reporteCategorias('mes=2026-11')).body;
-    cerca(reporte.categorias.find((c: any) => c.categoriaId === mercado)?.total, 600_000);
     const body = await consultar();
 
-    expect(codigosDe(body)).toEqual(['META_CUBIERTA']);
+    expect(codigosDe(body)).toEqual(['CATEGORIA_DISPARADA', 'META_CUBIERTA']);
+    const [disparada, cubierta] = body.recomendaciones;
+    expect(disparada.datos).toMatchObject({
+      categoriaId: mercado,
+      nombre: 'Mercado',
+      gastoMes: 1_100_000,
+      gastoMesAnterior: 600_000,
+      aumento: 500_000,
+    });
+    cerca(disparada.datos.porcentajeAumento, 83.3333);
+    expect(disparada.mensaje).toBe('Tu gasto en Mercado subió $500.000 (83 %) frente al mes anterior.');
+    // La compra no afecta el balance: el ahorro del mes sigue en 300.000.
+    expect(cubierta.datos).toEqual({ montoMeta: 250_000, ahorroDelMes: 300_000, excedente: 50_000 });
   });
 
   it('CA-RF46-62 en enero lee exactamente diciembre del año previo, no el mes actual ni otro cercano', async () => {

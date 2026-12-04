@@ -13,6 +13,7 @@ import { Idempotencia } from '../idempotencia/idempotencia.schema.js';
 import { Transaccion } from '../transacciones/transaccion.schema.js';
 import { TransaccionesModule } from '../transacciones/transacciones.module.js';
 import { Usuario } from '../usuarios/usuario.schema.js';
+import { ComprasEnMemoria } from '../../test/tarjetas/colecciones-compras.js';
 import { ReportesModule } from './reportes.module.js';
 
 const USUARIO_ID = '665f1c2e9b1d4a0012ab34cd';
@@ -211,9 +212,9 @@ describe('Zona horaria del mes actual en los reportes (integración: guard de se
       .useValue({})
       .overrideProvider(getModelToken(Transaccion.name))
       .useValue(transacciones)
-      // 5.2.3: CategoriasModule registra también el modelo CompraCredito (reasigna sus compras al eliminar una categoría).
+      // 3.1.5: los reportes leen las compras con tarjeta (comprascredito) para el gasto por categoría; aquí no hay ninguna.
       .overrideProvider(getModelToken('CompraCredito'))
-      .useValue({})
+      .useValue(new ComprasEnMemoria())
       .overrideProvider(getModelToken(Categoria.name))
       .useValue(categorias)
       .overrideProvider(getModelToken(Idempotencia.name))
