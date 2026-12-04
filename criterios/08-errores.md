@@ -216,7 +216,7 @@ Un `5xx` distinto de `500` responde, por ejemplo, `statusCode` 503 con `error` �
 - **Entonces**:
   - la garantía de «sin detalles del fallo» cubre todo `5xx`, no solo el `500`;
   - el `401` sin token válido se afirma de las **rutas protegidas que existen**, y dice que una ruta o método que no existe responde `404` `RUTA_NO_ENCONTRADA`;
-  - la convención de zona horaria nombra todos los endpoints que aceptan `X-Zona-Horaria`: `GET /reportes/periodo`, `GET /reportes/categorias`, `GET /ahorro/progreso` y `GET /tarjetas/:tarjetaId/proyeccion` (decide el mes actual cuando no se indica periodo); `POST /tarjetas/:tarjetaId/compras`, `…/avances` y `…/pagos` (decide la `fecha` por defecto); y `GET /deudas` (hasta qué día corre el interés). Sin el header se usa UTC y un nombre inválido responde `400`
+  - la convención de zona horaria nombra todos los endpoints que aceptan `X-Zona-Horaria`: `GET /reportes/periodo`, `GET /reportes/categorias`, `GET /ahorro/progreso`, `GET /ahorro/recomendaciones` y `GET /tarjetas/:tarjetaId/proyeccion` (decide el mes actual cuando no se indica periodo); `POST /tarjetas/:tarjetaId/compras`, `…/avances` y `…/pagos` (decide la `fecha` por defecto); y `GET /deudas` (hasta qué día corre el interés). Sin el header se usa UTC y un nombre inválido responde `400`
 
 > Decisión D9.
 

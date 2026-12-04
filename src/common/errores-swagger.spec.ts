@@ -129,6 +129,7 @@ describe('Swagger de las respuestas de error', () => {
       .sort();
     expect(conZona).toEqual([
       'GET /ahorro/progreso',
+      'GET /ahorro/recomendaciones',
       'GET /deudas',
       'GET /reportes/categorias',
       'GET /reportes/periodo',
