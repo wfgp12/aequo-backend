@@ -257,9 +257,9 @@ Salvo que un criterio diga otra cosa, «el mes base» es el de `criterios/04-aho
 - **Entonces** el `META_EN_RIESGO` tiene `faltante` 1.254.700 y `mensaje` `Tu meta de ahorro está en riesgo: te faltan $1.254.700 para cubrirla.`
 
 
-### Agregados en refuerzo (pendientes de aprobación)
+### Agregados en refuerzo (aprobado 2026-12-01)
 
-> Agregado en refuerzo: los dos criterios siguientes aún no están aprobados por el desarrollador (pendiente de aprobación). Verifican comportamientos ya fijados por D5/D6/D7 y ADR-0015 que ningún criterio anterior comprobaba.
+> Agregado en refuerzo (aprobado 2026-12-01): los dos criterios siguientes fueron aprobados por el desarrollador. Verifican comportamientos ya fijados por D5/D6/D7 y ADR-0015 que ningún criterio anterior comprobaba.
 
 #### CA-RF46-30 — Entre varias categorías disparadas gana la de mayor aumento aunque no sea la primera
 
@@ -272,3 +272,272 @@ Salvo que un criterio diga otra cosa, «el mes base» es el de `criterios/04-aho
 - **Dado** `ingresoPropio` 0, `egresos` 500.000, `montoMeta` 0 y sin categorías (`ahorroDelMes` −500.000)
 - **Cuando** se genera la lista
 - **Entonces** devuelve exactamente la lista vacía `[]`: ni `META_EN_RIESGO` (D7: una meta de monto 0 no tiene nada que cubrir, aunque `ahorroDelMes` sea menor que 0), ni `GASTOS_SUPERAN_INGRESO` (D6: con ingreso propio 0 no aplica), ni `SIN_META` (la meta existe)
+
+---
+
+## Paquete 4.2.2 — Endpoint de recomendaciones de ahorro (RF-46)
+
+Estado: Aprobado (2026-12-01)
+
+### Alcance
+
+Entra **solo el endpoint** `GET /ahorro/recomendaciones`: lee las cifras del mes que ya existen (transacciones, metas y categorías), las entrega a la función `generarRecomendaciones` de 4.2.1 y responde su resultado. Las reglas, los textos y el orden de la lista **no se vuelven a probar** aquí: son los de CA-RF46-01 a 31. Estos criterios verifican que el endpoint las alimenta con las cifras correctas, aplica las convenciones de mes y de zona horaria de `GET /ahorro/progreso`, aísla a cada usuario y se documenta bien. **No** entran: el componente visual (4.2.3, frontend), el porcentaje del ingreso comprometido ni el presupuesto (módulo 7), ni las alertas o notificaciones (ADR-0015).
+
+### Fuentes
+
+- ADR-0015 (RF-46): «calculadas al consultar y sin guardarse»; ADR-014 (flujo de caja y gasto por categoría).
+- `criterios/04-recomendaciones.md`, paquete 4.2.1 (D1 a D12): contrato de la entrada y forma de cada recomendación. Los criterios de 4.2.1 dicen que quien llama a la función pasa `ingresoPropio` sin `DINERO_RECIBIDO`, `egresos` de flujo de caja y el gasto por categoría según ADR-014; este paquete es ese «quien llama».
+- `criterios/04-ahorro.md`, paquete 4.3.1 (CA-RF22-01 a 25): `GET /ahorro/progreso`, cuyas cifras (`ingresoPropio`, `egresos`, `ahorroDelMes`, `montoMeta`) y convenciones de mes, zona horaria y errores se reutilizan sin cambios.
+- `criterios/03-reportes.md`, paquete 3.1.2 (CA-RF18): `GET /reportes/categorias`, de donde sale el gasto por categoría.
+- `criterios/08-errores.md` (8.3.8): formato estándar de errores con `code` y `action`.
+
+### Contrato propuesto (lo consumirá el frontend en 4.2.3)
+
+`GET /ahorro/recomendaciones` — requiere `Authorization: Bearer <accessToken>`; query opcional `mes=YYYY-MM`; sin `mes`, el mes actual según el header opcional `X-Zona-Horaria` (UTC si no se envía). No acepta `desde`/`hasta` ni otros parámetros. Solo lee: no es un `POST`, no lleva `@Idempotente()` ni `Idempotency-Key`. Responde `200`:
+
+```json
+{
+  "periodo": "2026-11",
+  "recomendaciones": [
+    {
+      "codigo": "CATEGORIA_DISPARADA",
+      "mensaje": "Tu gasto en Mercado subió $200.000 (50 %) frente al mes anterior.",
+      "datos": { "categoriaId": "66a0b3c4d5e6f70012ab34cd", "nombre": "Mercado", "gastoMes": 600000, "gastoMesAnterior": 400000, "aumento": 200000, "porcentajeAumento": 50 }
+    },
+    {
+      "codigo": "META_CUBIERTA",
+      "mensaje": "Tu meta de ahorro de $250.000 ya está cubierta.",
+      "datos": { "montoMeta": 250000, "ahorroDelMes": 300000, "excedente": 50000 }
+    }
+  ]
+}
+```
+
+`recomendaciones` es exactamente la lista que devuelve la función de 4.2.1 con las cifras de ese mes (vacía si ninguna regla aplica).
+
+### Decisiones aprobadas por el desarrollador (E1 a E6, 2026-12-01)
+
+El desarrollador aprobó E1 a E6 con la opción recomendada (R) en todas. Las alternativas quedan como registro de lo descartado.
+
+> Decisión aprobada E1 — **compras con tarjeta en el gasto por categoría.** ADR-014 y `CLAUDE.md` dicen que las compras de `comprascredito` cuentan por su categoría en el mes de la compra, pero hoy `GET /reportes/categorias` solo suma egresos ordinarios de `transacciones` (decisión (2) de 3.1.2, que anticipó este cambio «cuando exista el módulo de tarjetas»). Los criterios de 4.2.1 suponen que el servicio pasa las compras con tarjeta. **Opciones:** (R) la regla usa **exactamente las mismas cifras** que `GET /reportes/categorias` (hoy sin compras con tarjeta), de modo que el aviso coincide con lo que el usuario ve en sus reportes; incluir las compras con tarjeta se resuelve en un paquete aparte para ambos endpoints a la vez, y entonces se corrige CA-RF18-08 (`total` ya no sería igual a `egresos`). (B) incluirlas ya en este paquete: hay que sumar `comprascredito` por mes de compra y categoría **y** cambiar `GET /reportes/categorias` y la comparación por categoría para que no se contradigan (o aceptar que el aviso no coincida con el reporte); crece el paquete, se reabren los criterios de 3.1.2/3.2 y hay que decidir qué fecha y qué monto de la compra cuentan (valor total, no cuota). Costo de R: hasta ese paquete, quien gasta con tarjeta no recibe avisos de categoría por esos gastos. Afecta a CA-RF46-47 y 57.
+> Decisión aprobada E2 — **la entrada «Sin categoría»** (`categoriaId` `null`) del reporte por categoría. **Opciones:** (R) se excluye de la regla: no se le puede decir al usuario «tu gasto en Sin categoría subió» ni tiene `categoriaId` que enviar al frontend. (B) entra como cualquier otra, con `categoriaId` `null` (rompería el contrato de D1, que pide `categoriaId` texto). Afecta a CA-RF46-53.
+> Decisión aprobada E3 — **mes futuro o sin ningún movimiento ni meta.** **Opciones:** (R) responde `200` con la lista que las reglas den (normalmente solo `SIN_META`), igual que `GET /ahorro/progreso` (CA-RF22-09), sin importar qué tan lejano sea el mes. (B) `404`, descartada: no es un recurso que «no exista», es un cálculo. Afecta a CA-RF46-41 y 42.
+> Decisión aprobada E4 — **mes anterior.** R: es el **mes calendario anterior** al consultado (enero → diciembre del año previo), no «los 30 días anteriores» ni el último mes con datos. Con un mes anterior sin gasto en una categoría, esa categoría no se dispara (D8). Afecta a CA-RF46-49 a 52.
+> Decisión aprobada E5 — **orden de las categorías que se pasan a la función** (en un empate de aumento en pesos gana la primera, D10). **Opciones:** (R) el orden de `GET /reportes/categorias`: mayor gasto del mes primero y, con el mismo gasto, nombre en orden alfabético del español; las categorías sin gasto el mes consultado van después, también por nombre. Es estable y se puede explicar. (B) alfabético por nombre solamente. Afecta a CA-RF46-55.
+> Decisión aprobada E6 — **qué incluye la respuesta.** R: solo `periodo` y `recomendaciones`; las cifras base (ingreso, egresos, meta) ya las entrega `GET /ahorro/progreso` y repetirlas duplicaría contrato. Alternativa: incluir también un resumen de cifras. Afecta a CA-RF46-32.
+
+### Mes base de los ejemplos
+
+Salvo que un criterio diga otra cosa, «el mes base» es `2026-11` del usuario A con las transacciones del mes base de 4.3.1 (`ingresoPropio` 3.000.000, `egresos` 2.700.000, `ahorroDelMes` 300.000), donde el arriendo de 1.200.000 es de la categoría personal `Arriendo` y el mercado de 600.000 es de la categoría personal `Mercado`. **Octubre de 2026 no tiene movimientos** salvo que se diga lo contrario (así ninguna categoría se dispara). «Con meta de 250.000» es una meta `MONTO_FIJO` de 250.000 para el mes consultado. Los gastos de categoría de un mes anterior son egresos `ORDINARIO` de esa categoría. «Responde exactamente» significa `200` y que la lista no trae otra recomendación.
+
+---
+
+## RF-46 — Endpoint de recomendaciones
+
+### Contrato, sesión y parámetros
+
+#### CA-RF46-32 — La respuesta tiene exactamente `periodo` y `recomendaciones`
+
+- **Dado** el mes base con meta de 250.000 y `Mercado` de 400.000 en octubre
+- **Cuando** el usuario consulta `GET /ahorro/recomendaciones?mes=2026-11`
+- **Entonces** responde `200` con exactamente las claves `periodo` (`"2026-11"`) y `recomendaciones` (un arreglo); cada recomendación tiene exactamente `codigo`, `mensaje` y `datos`, los montos de `datos` son números (no textos) y no aparecen `usuarioId`, `_id` ni `__v` en ningún nivel (E6)
+
+#### CA-RF46-33 — Sin sesión válida responde 401
+
+- **Dado** un usuario sin sesión, con un token inválido o con uno vencido
+- **Cuando** consulta `GET /ahorro/recomendaciones`
+- **Entonces** responde `401` con el formato estándar (`code` `SESION_INVALIDA`, `action` «Vuelve a iniciar sesión») y sin datos de nadie
+
+#### CA-RF46-34 — Parámetros inválidos
+
+- **Dado** un usuario con sesión
+- **Cuando** consulta `GET /ahorro/recomendaciones` con `mes=2026-13`, `mes=noviembre`, `mes=2026-1`, con `desde=2026-11-01&hasta=2026-11-30`, con un parámetro desconocido, o con `X-Zona-Horaria: No/Existe` (también cuando se envía un `mes` válido)
+- **Entonces** responde `400` con el formato estándar (`message` arreglo, `code` `VALIDACION`, `action` «Revisa los datos marcados») y no calcula nada
+
+#### CA-RF46-35 — Un `mes` explícito calcula ese mes
+
+- **Dado** el mes base con meta de 250.000 y, además, un egreso ordinario de 900.000 el 1 de diciembre de 2026
+- **Cuando** consulta `GET /ahorro/recomendaciones?mes=2026-11`
+- **Entonces** responde exactamente un `META_CUBIERTA` con `ahorroDelMes` 300.000 y `periodo` `"2026-11"` (el egreso de diciembre no cuenta; los extremos del mes, 1 y 30, sí)
+
+#### CA-RF46-36 — Sin `mes`, el mes actual según la zona horaria del usuario
+
+- **Dado** que en UTC es el 1 de diciembre de 2026 a las 03:00 (en Bogotá todavía es el 30 de noviembre, 10:00 p. m.), el mes base, una meta de monto fijo de 300.000 para `2026-11` y otra de 100.000 para `2026-12`
+- **Cuando** consulta `GET /ahorro/recomendaciones` con `X-Zona-Horaria: America/Bogota`, y luego sin el header
+- **Entonces** con el header `periodo` es `"2026-11"` y responde exactamente un `META_CUBIERTA` con `montoMeta` 300.000 y `excedente` 0; sin el header (UTC) `periodo` es `"2026-12"` y responde exactamente un `META_EN_RIESGO` con `montoMeta` 100.000 y `faltante` 100.000; con `mes=2026-12` explícito y el header de Bogotá, `periodo` es `"2026-12"` (la zona solo decide el mes actual)
+
+### Cifras del mes: ingreso propio, egresos y meta
+
+#### CA-RF46-37 — Mes con meta cubierta
+
+- **Dado** el mes base con meta de 250.000
+- **Cuando** consulta `GET /ahorro/recomendaciones?mes=2026-11`
+- **Entonces** responde exactamente `[ META_CUBIERTA ]` con `datos` `{ montoMeta: 250000, ahorroDelMes: 300000, excedente: 50000 }` y `mensaje` `Tu meta de ahorro de $250.000 ya está cubierta.`
+
+#### CA-RF46-38 — Mes sin meta
+
+- **Dado** el mes base y ninguna meta para `2026-11`
+- **Cuando** consulta el mes
+- **Entonces** responde exactamente `[ SIN_META ]` con `datos` `{ ahorroDelMes: 300000 }` y el `mensaje` de CA-RF46-03
+
+#### CA-RF46-39 — La meta de porcentaje se calcula sobre el ingreso propio, sin el dinero recibido
+
+- **Dado** el mes base (incluye un préstamo recibido de 500.000 como `DINERO_RECIBIDO`) y una meta `PORCENTAJE` de 20
+- **Cuando** consulta el mes
+- **Entonces** responde exactamente un `META_EN_RIESGO` con `datos` `{ montoMeta: 600000, ahorroDelMes: 300000, faltante: 300000 }` (20 % de 3.000.000, no de 3.500.000) y `mensaje` `Tu meta de ahorro está en riesgo: te faltan $300.000 para cubrirla.`
+
+#### CA-RF46-40 — La meta de otro mes no se usa
+
+- **Dado** el mes base y una meta de 250.000 solo para `2026-12`
+- **Cuando** consulta `2026-11` y luego `2026-12`
+- **Entonces** `2026-11` responde exactamente `[ SIN_META ]`; `2026-12` (sin movimientos) responde exactamente un `META_EN_RIESGO` con `montoMeta` 250.000 y `faltante` 250.000
+
+#### CA-RF46-41 — Una meta de monto 0 no es «sin meta» y la lista vacía es un `200`
+
+- **Dado** una meta `PORCENTAJE` de 20 para `2026-11` y ninguna transacción ese mes (el monto de la meta es 0)
+- **Cuando** consulta `2026-11`
+- **Entonces** responde `200` con `recomendaciones` `[]`: ni `SIN_META` (la meta existe) ni aviso de meta (D7); no es un `404` (E3)
+
+#### CA-RF46-42 — Un mes futuro o sin ningún movimiento ni meta responde `200`
+
+- **Dado** que el usuario no tiene transacciones ni meta para `2031-05`
+- **Cuando** consulta `2031-05`
+- **Entonces** responde `200` con `periodo` `"2031-05"` y exactamente `[ SIN_META ]` con `datos` `{ ahorroDelMes: 0 }`; no es un `404` (E3, D11)
+
+#### CA-RF46-43 — Las cifras son las de `GET /ahorro/progreso`
+
+- **Dado** el mes base con una meta `PORCENTAJE` de 20
+- **Cuando** consulta `GET /ahorro/progreso?mes=2026-11` y `GET /ahorro/recomendaciones?mes=2026-11`
+- **Entonces** `datos.ahorroDelMes` es igual a `ahorroDelMes` del progreso y `datos.montoMeta` es igual a `meta.montoMeta` (una sola regla de flujo de caja y una sola conversión de la meta a pesos, sin duplicarlas)
+
+#### CA-RF46-44 — Los pagos de tarjeta y los abonos cuentan como egresos; el dinero recibido no es ingreso propio
+
+- **Dado** el mes `2026-11` con un ingreso ordinario de 1.000.000, un `PAGO_TARJETA` de 800.000, un `ABONO_DEUDA` de 300.000, un préstamo recibido de 500.000 (`DINERO_RECIBIDO`) y ninguna meta
+- **Cuando** consulta el mes
+- **Entonces** responde exactamente, en este orden, `SIN_META` (`ahorroDelMes` −100.000) y `GASTOS_SUPERAN_INGRESO` con `datos` `{ ingresoPropio: 1000000, egresos: 1100000, exceso: 100000 }` y `mensaje` `Este mes tus egresos superan tu ingreso propio en $100.000.` (ADR-014: el préstamo no suma al ingreso propio ni tapa el exceso)
+
+#### CA-RF46-45 — `datos` conserva la precisión completa y el `mensaje` la redondea (RNF-11)
+
+- **Dado** un ingreso ordinario de 1.254.700, un `PAGO_TARJETA` de 119.802,13 (la cuota de referencia: $1.254.700 a 12 cuotas con E.A. 29,21 %) y una meta de 1.200.000 en `2026-11`
+- **Cuando** consulta el mes
+- **Entonces** responde exactamente un `META_EN_RIESGO` con `datos.ahorroDelMes` 1.134.897,87 y `datos.faltante` 65.102,13 (con `toBeCloseTo(…, 2)`; sin redondear al peso) y `mensaje` `Tu meta de ahorro está en riesgo: te faltan $65.102 para cubrirla.`
+
+### Gasto por categoría y mes anterior
+
+#### CA-RF46-46 — Una categoría que sube 30 % o más frente al mes anterior se avisa
+
+- **Dado** el mes base con meta de 250.000 y, en octubre de 2026, un egreso ordinario de `Mercado` de 400.000
+- **Cuando** consulta `2026-11`
+- **Entonces** responde exactamente, en este orden, `CATEGORIA_DISPARADA` y `META_CUBIERTA`; el primero tiene `datos` `{ categoriaId: <id de Mercado>, nombre: 'Mercado', gastoMes: 600000, gastoMesAnterior: 400000, aumento: 200000, porcentajeAumento: 50 }` y `mensaje` `Tu gasto en Mercado subió $200.000 (50 %) frente al mes anterior.`
+
+#### CA-RF46-47 — El gasto por categoría es el de `GET /reportes/categorias` de cada mes
+
+- **Dado** el mes base con meta de 250.000 y `Mercado` de 400.000 en octubre; además, un `PAGO_TARJETA` de 900.000 en octubre y un `ABONO_DEUDA` de 800.000 en noviembre (sin categoría)
+- **Cuando** consulta `GET /reportes/categorias` de `2026-10` y de `2026-11`, y luego `GET /ahorro/recomendaciones?mes=2026-11`
+- **Entonces** `datos.gastoMesAnterior` (400.000) es el `total` de `Mercado` en el reporte de octubre y `datos.gastoMes` (600.000) el de noviembre; los pagos de tarjeta y los abonos no son gasto por categoría (ADR-014) y no cambian el resultado. (Las compras con tarjeta dependen de E1: ver CA-RF46-57)
+
+#### CA-RF46-48 — El umbral de 30 % es exacto en el endpoint
+
+- **Dado** el mes base con meta de 250.000 al que se le suma un egreso ordinario de `Hogar` de 260.000 en noviembre (con un ingreso ordinario adicional del mismo monto, para que `ahorroDelMes` siga en 300.000) y `Hogar` de 200.000 en octubre; y, en otro caso, lo mismo con `Hogar` de 259.999 en noviembre
+- **Cuando** consulta `2026-11` en cada caso
+- **Entonces** el primero incluye un `CATEGORIA_DISPARADA` con `aumento` 60.000 y `porcentajeAumento` 30; el segundo responde exactamente `[ META_CUBIERTA ]` (un peso por debajo, no dispara)
+
+#### CA-RF46-49 — Solo cuenta el mes calendario anterior
+
+- **Dado** el mes base con meta de 250.000, `Mercado` de 1.000.000 en septiembre de 2026, sin gasto de `Mercado` en octubre y 600.000 en noviembre
+- **Cuando** consulta `2026-11`
+- **Entonces** responde exactamente `[ META_CUBIERTA ]`: sin gasto en octubre no hay con qué comparar (D8, E4) y septiembre no se usa
+
+#### CA-RF46-50 — En enero el mes anterior es diciembre del año previo
+
+- **Dado** la categoría `Mercado` con 1.000.000 en noviembre de 2026, 400.000 en diciembre de 2026 y 600.000 en enero de 2027, sin meta
+- **Cuando** consulta `GET /ahorro/recomendaciones?mes=2027-01`
+- **Entonces** incluye un `CATEGORIA_DISPARADA` de `Mercado` con `gastoMesAnterior` 400.000, `gastoMes` 600.000 y `porcentajeAumento` 50 (E4)
+
+#### CA-RF46-51 — Los extremos de fin de mes y febrero bisiesto
+
+- **Dado** la categoría `Mercado` con egresos de 100.000 el 1 de febrero de 2028 y 300.000 el 29 de febrero de 2028 (400.000 en el mes), y de 600.000 el 31 de marzo de 2028, sin meta
+- **Cuando** consulta `GET /ahorro/recomendaciones?mes=2028-03`
+- **Entonces** incluye un `CATEGORIA_DISPARADA` de `Mercado` con `gastoMesAnterior` 400.000 y `gastoMes` 600.000 (los días 1 y 29 de febrero y 31 de marzo cuentan en su mes; el mes anterior de marzo es febrero aunque febrero no tenga día 31)
+
+#### CA-RF46-52 — Una categoría nueva o una que dejó de gastarse no disparan
+
+- **Dado** el mes base con meta de 250.000, `Mercado` de 600.000 en noviembre y sin gasto en octubre, y `Salud` con 300.000 en octubre y sin gasto en noviembre
+- **Cuando** consulta `2026-11`
+- **Entonces** responde exactamente `[ META_CUBIERTA ]`, sin error (D8: la categoría nueva no tiene con qué compararse; la que bajó a 0 no sube)
+
+#### CA-RF46-53 — El gasto «Sin categoría» no genera aviso de categoría
+
+- **Dado** el mes base con meta de 250.000 y gasto de una categoría que ya no se encuentra de 100.000 en octubre y de 300.000 en noviembre (el reporte por categoría lo reúne en `Sin categoría`), con un ingreso ordinario adicional de 300.000 en noviembre para que `ahorroDelMes` siga en 300.000
+- **Cuando** consulta `2026-11`
+- **Entonces** responde exactamente `[ META_CUBIERTA ]`: ningún `CATEGORIA_DISPARADA` con nombre `Sin categoría` ni con `categoriaId` `null` (E2)
+
+#### CA-RF46-54 — Si varias se disparan, solo se avisa la de mayor aumento en pesos
+
+- **Dado** el mes base con meta de 250.000, en octubre `Mercado` de 400.000 y `Arriendo` de 800.000 (noviembre: `Mercado` 600.000, +200.000, 50 %; `Arriendo` 1.200.000, +400.000, 50 %)
+- **Cuando** consulta `2026-11`
+- **Entonces** hay un solo `CATEGORIA_DISPARADA` y es el de `Arriendo` (`aumento` 400.000)
+
+#### CA-RF46-55 — Con empate en pesos el resultado es estable: gana la de mayor gasto del mes, luego la de nombre primero
+
+- **Dado** el mes `2026-11` con meta de 250.000 y dos categorías con el mismo aumento de 100.000: `Salud` de 300.000 a 400.000 y `Mercado` de 100.000 a 200.000; y, en otro caso, `Mercado` y `Alimentación` ambas de 100.000 a 200.000
+- **Cuando** consulta el mes varias veces en cada caso, creando las categorías y los movimientos en distinto orden
+- **Entonces** el primer caso avisa siempre `Salud` (mayor gasto del mes); el segundo avisa siempre `Alimentación` (mismo gasto, nombre primero en orden alfabético del español); nunca depende del orden de creación (E5, D10)
+
+#### CA-RF46-56 — Varios avisos a la vez salen en el orden de 4.2.1
+
+- **Dado** `2026-11` con un ingreso ordinario de 1.000.000, egresos de 1.200.000 de los cuales `Mercado` es 200.000 (100.000 en octubre) y ninguna meta
+- **Cuando** consulta el mes
+- **Entonces** responde exactamente, en este orden, `SIN_META`, `GASTOS_SUPERAN_INGRESO` y `CATEGORIA_DISPARADA` (`Mercado`, `aumento` 100.000, `porcentajeAumento` 100), como en CA-RF46-25 (D4)
+
+#### CA-RF46-57 — Las compras con tarjeta no cuentan en el gasto por categoría (E1)
+
+- **Dado** el mes base con meta de 250.000, `Mercado` de 600.000 en octubre (igual al de noviembre, así que no sube) y, en noviembre, una compra con tarjeta de crédito de `Mercado` de 500.000 registrada en `comprascredito`
+- **Cuando** consulta `2026-11`
+- **Entonces** responde exactamente `[ META_CUBIERTA ]`: la compra con tarjeta no cuenta en el gasto por categoría, igual que en `GET /reportes/categorias` (ni en `egresos`, ADR-014); incluirla en ambos endpoints queda para un paquete aparte
+
+#### CA-RF46-62 — En enero se lee exactamente diciembre del año previo, no el mes actual ni otro cercano
+
+> Agregado en refuerzo, pendiente de aprobación. Complementa a CA-RF46-50, que usa 2027-01 y diciembre de 2026: con un reloj en diciembre de 2026 un `mes` vacío (el mes actual) daba el mismo resultado.
+
+- **Dado** la categoría `Mercado` con 1.000.000 en noviembre de 2098, 400.000 en diciembre de 2098, 600.000 en enero de 2099 y 900.000 en el mes actual real del servidor, sin meta
+- **Cuando** consulta `GET /ahorro/recomendaciones?mes=2099-01`
+- **Entonces** incluye un `CATEGORIA_DISPARADA` de `Mercado` con `gastoMes` 600.000, `gastoMesAnterior` 400.000 y `porcentajeAumento` 50 (solo diciembre del año previo cuenta como mes anterior)
+
+#### CA-RF46-63 — El mes anterior de los meses con un solo dígito previo se resuelve bien
+
+> Agregado en refuerzo, pendiente de aprobación.
+
+- **Dado** `Mercado` con 600.000 en el mes consultado, 400.000 en el mes anterior calendario y 1.000.000 en el mes anterior a ese (caso `2027-03`: febrero y enero; caso `2027-10`: septiembre y agosto), sin meta
+- **Cuando** consulta `GET /ahorro/recomendaciones?mes=<mes>`
+- **Entonces** el `CATEGORIA_DISPARADA` de `Mercado` trae `gastoMes` 600.000 y `gastoMesAnterior` 400.000 en ambos casos
+
+### Datos de otros usuarios y consistencia
+
+#### CA-RF46-58 — Los datos de otro usuario nunca cuentan
+
+- **Dado** el mes base del usuario A con meta de 250.000, y el usuario B con, en los mismos meses, ingresos de 9.000.000, egresos de 8.000.000 con gran aumento en una categoría suya y en una categoría general («Otros») y una meta de 5.000.000
+- **Cuando** A consulta `2026-11`
+- **Entonces** el resultado es el de CA-RF46-37 (nada de B); y un usuario C sin datos recibe exactamente `[ SIN_META ]` con `ahorroDelMes` 0
+
+#### CA-RF46-59 — El resultado refleja de inmediato los cambios
+
+- **Dado** el mes base con una meta `PORCENTAJE` de 20 (en riesgo, `faltante` 300.000)
+- **Cuando** el usuario ajusta la meta a 5 con `PATCH /ahorro/metas/:id`, luego registra un egreso ordinario de `Mercado` de 1.000.000 y consulta tras cada cambio
+- **Entonces** primero responde exactamente `[ META_CUBIERTA ]` (`montoMeta` 150.000); luego, con el nuevo egreso, `egresos` pasa a 3.700.000 y `ahorroDelMes` a −700.000, y responde exactamente `[ GASTOS_SUPERAN_INGRESO ]` con `exceso` 700.000, sin `META_EN_RIESGO` ni `META_CUBIERTA` (se calcula al consultar; no hay valores guardados que se queden viejos)
+
+#### CA-RF46-60 — Consultar no modifica nada ni exige `Idempotency-Key`
+
+- **Dado** el mes base con una meta cuyo `ahorroReal` es 150.000, y la variable `IDEMPOTENCIA_OBLIGATORIA=true`
+- **Cuando** consulta varias veces el mes, sin `Idempotency-Key`
+- **Entonces** responde `200` siempre (el `GET` no pide la clave), la meta conserva `ahorroReal` 150.000 y su `actualizadaEn` no cambia, y no se crea ni se edita ningún documento en ninguna colección (ADR-0015: se calcula al consultar, sin guardarse)
+
+### Documentación Swagger
+
+#### CA-RF46-61 — La ruta y su respuesta están documentadas con detalle
+
+- **Dado** la documentación OpenAPI generada
+- **Cuando** se revisa `GET /ahorro/recomendaciones`
+- **Entonces** cumple lo siguiente. La prueba `src/ahorro/recomendaciones-swagger.spec.ts` comprueba la etiqueta `ahorro`, las respuestas 200, 400, 401 y 500, el parámetro `mes`, el header `X-Zona-Horaria` (y ningún `Idempotency-Key`), que la descripción menciona `/ahorro/progreso`, `/reportes/categorias`, ADR-014, el umbral «30 %», el mes anterior, la lista vacía y cada uno de los cinco `codigo`, y que `periodo`, `recomendaciones`, `codigo`, `mensaje` y `datos` tienen descripción y ejemplo, con `codigo` documentando los cinco valores de la enumeración.
+
+`src/common/swagger.spec.ts` fallará si la ruta nueva o su DTO de respuesta no tiene etiqueta (`ahorro`), resumen, descripción detallada, respuestas de error (400, 401, 500) y `description` + `example` en cada propiedad; debe documentar además el header `X-Zona-Horaria` y el parámetro `mes`. La descripción del endpoint debe explicar: de dónde salen las cifras (las mismas de `GET /ahorro/progreso` y de `GET /reportes/categorias`, regla de flujo de caja de ADR-014), el mes anterior calendario, las cinco reglas con su umbral de 30 %, que solo se avisa la categoría de mayor aumento, que `meta en riesgo` no se suma a `gastos superan ingresos`, el orden fijo de la lista, que `[]` es una respuesta válida, y el significado de las cifras de `datos` de cada `codigo` (el DTO documenta los cinco valores de `CodigoRecomendacion` y un ejemplo de `datos`). Si el cliente debe conocer reglas nuevas, se resume también en la descripción general de `src/common/swagger.ts`. No es una prueba de este paquete, pero su cumplimiento forma parte de darlo por terminado.
