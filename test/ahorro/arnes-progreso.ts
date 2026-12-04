@@ -110,6 +110,13 @@ export interface EntornoProgreso {
   egresoEn(categoriaId: string, fecha: string, monto: number, usuarioId?: string): Doc;
   /** Agrega una categoría personal (`usuarioId` por defecto el del usuario A) y devuelve su id. */
   categoria(nombre: string, usuarioId?: string): string;
+  /**
+   * Inserta una compra con tarjeta `COMPRA` (campos reales del esquema `comprascredito`, 12 cuotas) en esa categoría (el
+   * id que devolvió `categoria`; un id inexistente simula una categoría que ya no se encuentra). Es asíncrona: `await`.
+   */
+  compraEn(categoriaId: string, fecha: string, valor: number, usuarioId?: string): Promise<Doc>;
+  /** Inserta un avance en efectivo: su compra `AVANCE` en la categoría de respaldo («Otros») y su transacción `DINERO_RECIBIDO`. Asíncrona. */
+  avance(fecha: string, valor: number, usuarioId?: string): Promise<Doc>;
   pagoTarjeta(fecha: string, monto: number, usuarioId?: string): Doc;
   abonoDeuda(fecha: string, monto: number, usuarioId?: string): Doc;
   dineroRecibido(fecha: string, monto: number, usuarioId?: string): Doc;
@@ -223,6 +230,37 @@ export function usarEntornoProgreso({ conErrores = false } = {}): EntornoProgres
         const _id = new ObjectId();
         categorias.docs.push({ _id, usuarioId: new ObjectId(usuarioId), nombre, tipo: 'EGRESO', esPredeterminada: false });
         return _id.toString();
+      },
+      compraEn: (categoriaId: string, fecha: string, valor: number, usuarioId = USUARIO_ID) =>
+        compras.create({
+          usuarioId,
+          tarjetaId: new ObjectId(),
+          categoriaId: new ObjectId(categoriaId),
+          tipo: 'COMPRA',
+          descripcion: 'Compra con tarjeta',
+          valor,
+          cuotas: 12,
+          fecha: dia(fecha),
+          primerPago: dia(`${fecha.slice(0, 7)}-01`),
+          tasaEAAplicada: 0.2921,
+          cuotaUnicaSinInteres: false,
+        }),
+      avance: async (fecha: string, valor: number, usuarioId = USUARIO_ID) => {
+        const transaccion = entorno.dineroRecibido(fecha, valor, usuarioId);
+        return compras.create({
+          usuarioId,
+          tarjetaId: new ObjectId(),
+          categoriaId: categorias.docs[0]._id,
+          tipo: 'AVANCE',
+          descripcion: 'Avance en efectivo',
+          valor,
+          cuotas: 6,
+          fecha: dia(fecha),
+          primerPago: dia(`${fecha.slice(0, 7)}-01`),
+          tasaEAAplicada: 0.2921,
+          cuotaUnicaSinInteres: false,
+          transaccionId: transaccion._id,
+        });
       },
       pagoTarjeta: (fecha: string, monto: number, usuarioId = USUARIO_ID) =>
         movimiento(usuarioId, fecha, monto, {

@@ -15,6 +15,7 @@ import { Transaccion } from '../../src/transacciones/transaccion.schema.js';
 import { TransaccionesModule } from '../../src/transacciones/transacciones.module.js';
 import { Usuario } from '../../src/usuarios/usuario.schema.js';
 import { CategoriasEnMemoria, dia, type Doc, TransaccionesEnMemoria } from '../ahorro/colecciones-memoria.js';
+import { ComprasEnMemoria } from '../tarjetas/colecciones-compras.js';
 
 /**
  * Arnés de las pruebas de integración de los reportes por meses (evolución y, después, comparación): la aplicación
@@ -28,6 +29,12 @@ export const USUARIO_ID = '665f1c2e9b1d4a0012ab34cd';
 export const OTRO_USUARIO_ID = '665f1c2e9b1d4a0012ab34ff';
 const SECRETO_JWT = 'secreto-solo-para-pruebas';
 const ObjectId = mongoose.Types.ObjectId;
+
+/** El día 1 del mes siguiente a la fecha `YYYY-MM-DD`, a medianoche UTC (el `primerPago` de las compras sembradas). */
+const mesSiguiente = (fecha: string) => {
+  const [anio, mes] = fecha.split('-').map(Number);
+  return new Date(Date.UTC(anio, mes, 1));
+};
 
 export { dia, type Doc };
 
@@ -48,6 +55,8 @@ export interface EntornoEvolucion {
   app: INestApplication;
   transacciones: TransaccionesEnMemoria;
   categorias: CategoriasEnMemoria;
+  /** Compras con tarjeta en memoria (`comprascredito`, esquema real): desde 3.1.5 cuentan en el gasto por categoría. */
+  compras: ComprasEnMemoria;
   /** Categoría general de egresos y de ingresos, para crear movimientos por la API. */
   categoriaEgreso: Doc;
   categoriaIngreso: Doc;
@@ -83,6 +92,17 @@ export interface EntornoEvolucion {
   abonoDeuda(fecha: string, monto: number, usuarioId?: string): Doc;
   dineroRecibido(fecha: string, monto: number, usuarioId?: string): Doc;
   /**
+   * Inserta una compra con tarjeta `COMPRA` (campos reales del esquema `comprascredito`: una tarjeta cualquiera,
+   * 12 cuotas, tasa 0,2921, `primerPago` el mes siguiente) y devuelve el documento. Sin `categoria` va a una categoría que
+   * no se encuentra; `cambios` pisa cualquier campo. Es asíncrona: hay que esperarla con `await`.
+   */
+  compra(fecha: string, valor: number, categoria?: Doc, usuarioId?: string, cambios?: Doc): Promise<Doc>;
+  /**
+   * Inserta un avance en efectivo como lo guarda el módulo de tarjetas: la compra `AVANCE` en la categoría de respaldo
+   * de egresos (`categoriaEgreso`) y su transacción `DINERO_RECIBIDO`. Es asíncrona.
+   */
+  avance(fecha: string, valor: number, usuarioId?: string): Promise<Doc>;
+  /**
    * Siembra los «datos base» de los criterios para el usuario A: julio (ingreso 3.000.000, egreso 1.000.000), agosto sin
    * movimientos, septiembre (ingresos 2.800.000 y 200.000, egresos 600.000 y 300.000, pago de tarjeta 119.802,13, abono
    * 200.000, préstamo 500.000) y octubre (ingreso 2.500.000, egreso 1.254.700) de 2026. Los egresos van a Hogar (julio),
@@ -99,6 +119,7 @@ export function usarEntornoEvolucion(): EntornoEvolucion {
     vi.stubEnv('JWT_SECRET', SECRETO_JWT);
     const transacciones = new TransaccionesEnMemoria();
     const categorias = new CategoriasEnMemoria();
+    const compras = new ComprasEnMemoria();
     const categoriaEgreso = categorias.docs[0];
     const categoriaIngreso = { _id: new ObjectId(), usuarioId: null, nombre: 'Salario', tipo: 'INGRESO', esPredeterminada: true };
     categorias.docs.push(categoriaIngreso);
@@ -129,9 +150,9 @@ export function usarEntornoEvolucion(): EntornoEvolucion {
       .useValue({})
       .overrideProvider(getModelToken(Transaccion.name))
       .useValue(transacciones)
-      // 5.2.3: CategoriasModule registra también el modelo CompraCredito (reasigna sus compras al eliminar una categoría).
+      // 3.1.5: los reportes leen las compras con tarjeta (comprascredito) para el gasto por categoría.
       .overrideProvider(getModelToken('CompraCredito'))
-      .useValue({})
+      .useValue(compras)
       .overrideProvider(getModelToken(Categoria.name))
       .useValue(categorias)
       .overrideProvider(getModelToken(Idempotencia.name))
@@ -159,6 +180,7 @@ export function usarEntornoEvolucion(): EntornoEvolucion {
       app,
       transacciones,
       categorias,
+      compras,
       categoriaEgreso,
       categoriaIngreso,
       hogar,
@@ -210,6 +232,38 @@ export function usarEntornoEvolucion(): EntornoEvolucion {
           clasificacionFlujo: 'DINERO_RECIBIDO',
           deudaId: new ObjectId(),
         }),
+      compra: (fecha: string, valor: number, categoriaDeLaCompra?: Doc, usuarioId = USUARIO_ID, cambios: Doc = {}) =>
+        compras.create({
+          usuarioId,
+          tarjetaId: new ObjectId(),
+          categoriaId: categoriaDeLaCompra?._id ?? new ObjectId(),
+          tipo: 'COMPRA',
+          descripcion: 'Compra con tarjeta',
+          valor,
+          cuotas: 12,
+          fecha: dia(fecha),
+          primerPago: mesSiguiente(fecha),
+          tasaEAAplicada: 0.2921,
+          cuotaUnicaSinInteres: false,
+          ...cambios,
+        }),
+      avance: async (fecha: string, valor: number, usuarioId = USUARIO_ID) => {
+        const transaccion = entorno.dineroRecibido(fecha, valor, usuarioId);
+        return compras.create({
+          usuarioId,
+          tarjetaId: new ObjectId(),
+          categoriaId: categoriaEgreso._id,
+          tipo: 'AVANCE',
+          descripcion: 'Avance en efectivo',
+          valor,
+          cuotas: 6,
+          fecha: dia(fecha),
+          primerPago: mesSiguiente(fecha),
+          tasaEAAplicada: 0.2921,
+          cuotaUnicaSinInteres: false,
+          transaccionId: transaccion._id,
+        });
+      },
       sembrarDatosBase: (usuarioId = USUARIO_ID) => {
         entorno.ingreso('2026-07-05', 3_000_000, usuarioId);
         entorno.egreso('2026-07-12', 1_000_000, usuarioId, hogar);

@@ -233,6 +233,8 @@ Los casos usan `tipo=balance` salvo que se diga otra cosa.
 - **Cuando** consulta los tres tipos con el mismo rango
 - **Entonces** los tres devuelven los mismos `periodos` (`2026-07`, `2026-09`, `2026-10`) en el mismo orden y el mismo `desde` y `hasta`
 
+> Modificado por 3.1.5 (aprobado, F1 (R)): con meses que solo tienen compras con tarjeta, `tipo=categoria` los incluye y los otros dos tipos no; ver «CA-RF16-07 (modificado)» en `criterios/03-reportes.md`. Sin compras sigue siendo cierto tal cual.
+
 ### CA-RF16-08 — Forma estable de la respuesta
 
 - **Dado** cualquier consulta válida

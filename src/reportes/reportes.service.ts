@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 import { CategoriasService } from '../categorias/categorias.service.js';
+import { TipoCompra } from '../tarjetas/compra-credito.enums.js';
+import { CompraCredito } from '../tarjetas/compra-credito.schema.js';
 import { ClasificacionFlujo, TipoTransaccion } from '../transacciones/transaccion.enums.js';
 import { Transaccion } from '../transacciones/transaccion.schema.js';
 import type { CategoriaGastoDto, CategoriasRespuestaDto } from './dto/categorias-respuesta.dto.js';
@@ -44,6 +46,16 @@ function sumarMovimiento(
 /** El dinero que entró o salió de verdad: el dinero recibido no suma. */
 const balanceDe = (t: Totales) => t.ingresos - t.egresos - t.pagosTarjeta - t.abonosDeuda;
 
+interface GastoDeCategoria {
+  _id: Types.ObjectId | null;
+  total: number;
+}
+
+interface GastoDelMes {
+  _id: { mes: string; categoriaId: Types.ObjectId | null };
+  total: number;
+}
+
 const porTotalYNombre = (a: CategoriaGastoDto, b: CategoriaGastoDto) =>
   b.total - a.total || a.nombre.localeCompare(b.nombre, 'es');
 
@@ -70,23 +82,28 @@ const resumenDelMes = (tipo: TipoComparacion, periodo: string, totales: Totales)
 
 /**
  * Reparte el gasto por categoría: total, porcentaje de cada una y entrada "Sin categoría" para el gasto cuya categoría
- * no se encuentra. Compartida por el reporte por categoría y la comparación, para que sus cifras coincidan.
+ * no se encuentra. Recibe los grupos de las dos fuentes (egresos y compras con tarjeta) y une los de una misma categoría
+ * en una sola entrada. Compartida por el reporte por categoría y la comparación, para que sus cifras coincidan.
  */
 function distribuirGasto(
-  grupos: { _id: Types.ObjectId | null; total: number }[],
+  grupos: GastoDeCategoria[],
   nombres: Map<string, { _id: unknown; nombre: string }>,
 ): { total: number; categorias: CategoriaGastoDto[] } {
   const total = grupos.reduce((suma, { total: gastado }) => suma + gastado, 0);
-  const entradas: CategoriaGastoDto[] = [];
+  const porCategoria = new Map<string, CategoriaGastoDto>();
   let sinCategoria = 0;
   for (const { _id, total: gastado } of grupos) {
     const categoria = _id ? nombres.get(String(_id)) : undefined;
-    if (categoria) {
-      entradas.push({ categoriaId: String(categoria._id), nombre: categoria.nombre, total: gastado, porcentaje: 0 });
-    } else {
+    if (!categoria) {
       sinCategoria += gastado;
+      continue;
     }
+    const id = String(categoria._id);
+    const entrada = porCategoria.get(id) ?? { categoriaId: id, nombre: categoria.nombre, total: 0, porcentaje: 0 };
+    entrada.total += gastado;
+    porCategoria.set(id, entrada);
   }
+  const entradas = [...porCategoria.values()];
   if (sinCategoria > 0) {
     entradas.push({ categoriaId: null, nombre: SIN_CATEGORIA, total: sinCategoria, porcentaje: 0 });
   }
@@ -101,6 +118,7 @@ function distribuirGasto(
 export class ReportesService {
   constructor(
     @InjectModel(Transaccion.name) private readonly transacciones: Model<Transaccion>,
+    @InjectModel(CompraCredito.name) private readonly compras: Model<CompraCredito>,
     @Inject(CategoriasService) private readonly categorias: CategoriasService,
   ) {}
 
@@ -148,7 +166,8 @@ export class ReportesService {
   /**
    * Comparación entre meses (RF-15, RF-16): una fila por cada mes del rango con al menos un movimiento de cualquier
    * clase, del más antiguo al más reciente, con las cifras del `tipo` pedido. Las reglas del rango son las de la
-   * evolución, y las cifras de cada mes las mismas de `obtenerPorPeriodo` y `obtenerPorCategoria` (ADR-014).
+   * evolución, y las cifras de cada mes las mismas de `obtenerPorPeriodo` y `obtenerPorCategoria` (ADR-014). Solo en
+   * `tipo=categoria` cuentan también las compras con tarjeta: un mes con solo compras es un mes con movimientos.
    */
   async compararPeriodos(
     usuarioId: string,
@@ -156,12 +175,14 @@ export class ReportesService {
   ): Promise<ComparacionRespuestaDto> {
     if (desde && hasta) validarRangoDeMeses(desde, hasta);
     const totales = await this.totalesPorMes(usuarioId);
-    const rango = rangoEfectivo([...totales.keys()], desde, hasta);
+    const compras = tipo === TipoComparacion.CATEGORIA ? await this.comprasPorMes(usuarioId) : [];
+    const meses = new Set([...totales.keys(), ...compras.map(({ _id }) => _id.mes)]);
+    const rango = rangoEfectivo([...meses], desde, hasta);
     if (!rango) return { tipo, desde: desde ?? null, hasta: hasta ?? null, periodos: [] };
 
     const periodos =
       tipo === TipoComparacion.CATEGORIA
-        ? await this.categoriasPorMes(usuarioId, rango.meses)
+        ? await this.categoriasPorMes(usuarioId, rango.meses, compras)
         : rango.meses.map((periodo) => resumenDelMes(tipo, periodo, totales.get(periodo) ?? totalesVacios()));
     return { tipo, desde: rango.desde, hasta: rango.hasta, periodos };
   }
@@ -194,25 +215,41 @@ export class ReportesService {
     return totalesPorMes;
   }
 
-  /** Gasto propio de cada mes dado, repartido por categoría con la misma lógica de `obtenerPorCategoria`. */
-  private async categoriasPorMes(usuarioId: string, meses: string[]): Promise<PeriodoComparacionDto[]> {
-    const grupos = (
-      await this.transacciones.aggregate<{ _id: { mes: string; categoriaId: Types.ObjectId | null }; total: number }>([
-        {
-          $match: {
-            usuarioId: new Types.ObjectId(usuarioId),
-            tipo: TipoTransaccion.EGRESO,
-            clasificacionFlujo: ClasificacionFlujo.ORDINARIO,
-          },
+  /** Valor de las compras con tarjeta de cada mes y categoría (`YYYY-MM`, en UTC); los avances no son gasto. */
+  private comprasPorMes(usuarioId: string) {
+    return this.compras.aggregate<GastoDelMes>([
+      { $match: { usuarioId: new Types.ObjectId(usuarioId), tipo: TipoCompra.COMPRA } },
+      {
+        $group: {
+          _id: { mes: { $dateToString: { format: '%Y-%m', date: '$fecha' } }, categoriaId: '$categoriaId' },
+          total: { $sum: '$valor' },
         },
-        {
-          $group: {
-            _id: { mes: { $dateToString: { format: '%Y-%m', date: '$fecha' } }, categoriaId: '$categoriaId' },
-            total: { $sum: '$monto' },
-          },
+      },
+    ]);
+  }
+
+  /** Gasto propio de cada mes dado (egresos y compras con tarjeta), repartido por categoría como `obtenerPorCategoria`. */
+  private async categoriasPorMes(
+    usuarioId: string,
+    meses: string[],
+    compras: GastoDelMes[],
+  ): Promise<PeriodoComparacionDto[]> {
+    const egresos = await this.transacciones.aggregate<GastoDelMes>([
+      {
+        $match: {
+          usuarioId: new Types.ObjectId(usuarioId),
+          tipo: TipoTransaccion.EGRESO,
+          clasificacionFlujo: ClasificacionFlujo.ORDINARIO,
         },
-      ])
-    ).filter(({ _id }) => meses.includes(_id.mes));
+      },
+      {
+        $group: {
+          _id: { mes: { $dateToString: { format: '%Y-%m', date: '$fecha' } }, categoriaId: '$categoriaId' },
+          total: { $sum: '$monto' },
+        },
+      },
+    ]);
+    const grupos = [...egresos, ...compras].filter(({ _id }) => meses.includes(_id.mes));
     const ids = new Set(grupos.flatMap(({ _id }) => (_id.categoriaId ? [String(_id.categoriaId)] : [])));
     const nombres = await this.categorias.obtenerPorIds([...ids]);
 
@@ -225,9 +262,10 @@ export class ReportesService {
   }
 
   /**
-   * Distribución del gasto propio del periodo por categoría (RF-18). Solo cuenta egresos ordinarios (ADR-014: los
-   * pagos de tarjeta y los abonos se excluyen para no contar dos veces). El gasto cuya categoría ya no se encuentra,
-   * o que no tiene, se reúne en una entrada "Sin categoría" para que las entradas siempre sumen el total.
+   * Distribución del gasto propio del periodo por categoría (RF-18). Suma los egresos ordinarios y las compras con
+   * tarjeta (por su valor completo, en el mes de la compra); ADR-014: los pagos de tarjeta, los abonos y los avances se
+   * excluyen para no contar dos veces. El gasto cuya categoría ya no se encuentra, o que no tiene, se reúne en una
+   * entrada "Sin categoría" para que las entradas siempre sumen el total.
    */
   async obtenerPorCategoria(
     usuarioId: string,
@@ -241,17 +279,20 @@ export class ReportesService {
     return { ...periodo, ...distribuirGasto(grupos, nombres) };
   }
 
-  private sumarGastoPorCategoria(usuarioId: string, { desde, hasta }: Periodo) {
-    return this.transacciones.aggregate<{ _id: Types.ObjectId | null; total: number }>([
-      {
-        $match: {
-          usuarioId: new Types.ObjectId(usuarioId),
-          tipo: TipoTransaccion.EGRESO,
-          clasificacionFlujo: ClasificacionFlujo.ORDINARIO,
-          fecha: { $gte: aFecha(desde), $lte: aFecha(hasta) },
-        },
-      },
-      { $group: { _id: '$categoriaId', total: { $sum: '$monto' } } },
+  private async sumarGastoPorCategoria(usuarioId: string, { desde, hasta }: Periodo) {
+    const usuario = new Types.ObjectId(usuarioId);
+    const fecha = { $gte: aFecha(desde), $lte: aFecha(hasta) };
+    const ordinario = { tipo: TipoTransaccion.EGRESO, clasificacionFlujo: ClasificacionFlujo.ORDINARIO };
+    const [egresos, compras] = await Promise.all([
+      this.transacciones.aggregate<GastoDeCategoria>([
+        { $match: { usuarioId: usuario, ...ordinario, fecha } },
+        { $group: { _id: '$categoriaId', total: { $sum: '$monto' } } },
+      ]),
+      this.compras.aggregate<GastoDeCategoria>([
+        { $match: { usuarioId: usuario, tipo: TipoCompra.COMPRA, fecha } },
+        { $group: { _id: '$categoriaId', total: { $sum: '$valor' } } },
+      ]),
     ]);
+    return [...egresos, ...compras];
   }
 }

@@ -40,7 +40,7 @@ Devuelve los avisos de ahorro del mes para el usuario dueño de la sesión (CU-0
 
 **De dónde salen las cifras (regla de flujo de caja, ADR-014)**
 - Ingreso propio, egresos y monto de la meta son los de \`GET /ahorro/progreso\` (sin el dinero recibido; egresos = ordinarios + pagos de tarjeta + abonos).
-- El gasto por categoría es el de \`GET /reportes/categorias\` del mes y del **mes anterior** calendario (enero compara con diciembre del año previo). No incluye pagos de tarjeta, abonos ni compras con tarjeta, y la entrada "Sin categoría" no genera avisos.
+- El gasto por categoría es el de \`GET /reportes/categorias\` del mes y del **mes anterior** calendario (enero compara con diciembre del año previo). Ese gasto incluye las compras con tarjeta, por su valor completo y en el mes de la compra, junto con los egresos ordinarios; no incluye los avances, los pagos de tarjeta ni los abonos. La entrada "Sin categoría" no genera avisos. Las compras con tarjeta no cambian \`ahorroDelMes\` (no son egresos hasta que se paga la tarjeta), pero sí pueden disparar el aviso \`CATEGORIA_DISPARADA\` de su categoría.
 
 **Las reglas (la lista sale en este orden fijo)**
 1. \`SIN_META\`: el mes no tiene meta. \`datos\`: \`ahorroDelMes\`.

@@ -42,14 +42,14 @@ export class PeriodoComparacionDto {
     type: Number,
     example: 900000,
     description:
-      'Solo con `tipo=categoria`. Gasto propio del mes: suma de los `total` de `categorias`. Vale 0 en un mes con movimientos pero sin gastos. Es igual al `total` de `GET /reportes/categorias?mes=`.',
+      'Solo con `tipo=categoria`. Gasto propio del mes: los egresos ordinarios más las compras con tarjeta (por su valor completo, en el mes de la compra); es la suma de los `total` de `categorias`. Vale 0 en un mes con movimientos pero sin gastos. Es igual al `total` de `GET /reportes/categorias?mes=`.',
   })
   total?: number;
 
   @ApiPropertyOptional({
     type: [CategoriaGastoDto],
     description:
-      'Solo con `tipo=categoria`. La distribución del gasto del mes con la misma forma, orden y entrada "Sin categoría" de `GET /reportes/categorias`: de mayor a menor `total` y, en empate, por `nombre` de la A a la Z. Vacío en un mes sin gastos.',
+      'Solo con `tipo=categoria`. La distribución del gasto del mes, con egresos ordinarios y compras con tarjeta juntos, con la misma forma, orden y entrada "Sin categoría" de `GET /reportes/categorias`: de mayor a menor `total` y, en empate, por `nombre` de la A a la Z. Vacío en un mes sin gastos.',
   })
   categorias?: CategoriaGastoDto[];
 }
@@ -83,7 +83,7 @@ export class ComparacionRespuestaDto {
   @ApiProperty({
     type: [PeriodoComparacionDto],
     description:
-      'Un elemento por cada mes del rango que tiene al menos un movimiento (de cualquier clase), de más antiguo a más reciente; los meses sin movimientos no aparecen. Es el mismo conjunto de meses para los tres tipos. Vacío si el rango no tiene movimientos.',
+      'Un elemento por cada mes del rango que tiene al menos un movimiento (de cualquier clase; con `tipo=categoria`, también uno que solo tenga compras con tarjeta), de más antiguo a más reciente; los meses sin movimientos no aparecen. Vacío si el rango no tiene movimientos.',
   })
   periodos: PeriodoComparacionDto[];
 }

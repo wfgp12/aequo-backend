@@ -363,6 +363,8 @@ Todos los casos usan `?mes=2026-10`, salvo que se diga otra cosa.
 - **Cuando** consulta el reporte por categoría y el resumen `GET /reportes/periodo` del mismo periodo
 - **Entonces** `total` es igual a `egresos` del resumen y a la suma de los `total` de las entradas
 
+> Modificado por 3.1.5 (aprobado): con compras con tarjeta en el mes este criterio cambia; vale el texto «CA-RF18-08 (modificado)» de la sección del paquete 3.1.5. Sin compras sigue siendo cierto tal cual.
+
 ### CA-RF18-09 — Precisión completa, sin redondear
 
 - **Dado** gastos de $100,10 y $200,20 en Alimentación; y, en otro caso, gastos de $100.000 en cada una de tres categorías
@@ -406,3 +408,291 @@ Todos los casos usan `?mes=2026-10`, salvo que se diga otra cosa.
 - **Dado** cualquier consulta válida
 - **Cuando** responde 200
 - **Entonces** el cuerpo tiene exactamente las propiedades `desde`, `hasta`, `total` y `categorias`; cada entrada tiene exactamente `categoriaId`, `nombre`, `total` y `porcentaje`; las fechas son cadenas `YYYY-MM-DD`, `categoriaId` es texto (o `null`) y los totales y porcentajes son números (el Adapter del frontend depende de esta forma)
+
+---
+
+## Paquete 3.1.5 — Compras con tarjeta en el gasto por categoría (TDD)
+
+Estado: **Aprobado** por el desarrollador, con las decisiones F1, F2, F3 y F4 en la opción (R) (paquete provisional pedido por el desarrollador; la EDT no lo numera).
+
+Cierra la decisión (2) del paquete 3.1.2 y la decisión E1 de `criterios/04-recomendaciones.md`: ADR-014 dice que «las compras con tarjeta (`comprascredito`) cuentan por su categoría en el mes de compra; los `PAGO_TARJETA` y `ABONO_DEUDA` se excluyen para no contar dos veces». Hoy `GET /reportes/categorias` y `GET /reportes/comparacion?tipo=categoria` solo suman egresos ordinarios de `transacciones`. `GET /ahorro/recomendaciones` toma el gasto por categoría de `GET /reportes/categorias` (E1), así que hereda el cambio (criterios CA-RF46-64 a 75 en `criterios/04-recomendaciones.md`).
+
+### Qué cambia y qué no
+
+- **Cambia:** el gasto por categoría de un mes = egresos ordinarios de `transacciones` **más** las compras `COMPRA` de `comprascredito` de ese mes, cada una por su `valor` completo, en su `categoriaId` y en el mes de su `fecha`. Aplica a `GET /reportes/categorias`, a `GET /reportes/comparacion?tipo=categoria` y, por herencia, a `GET /ahorro/recomendaciones`.
+- **No cambia (regresión, se prueba):** `GET /reportes/periodo` (ingresos, egresos, pagosTarjeta, abonosDeuda, dineroRecibido, balance, dineroDisponible), `GET /reportes/comparacion` con `tipo=balance` y `tipo=ingresos-egresos`, `GET /reportes/evolucion` y `GET /ahorro/progreso`. Una compra no es una transacción: no afecta el balance el día de la compra, lo afecta el pago de la tarjeta (ADR-014).
+- **No entra:** la distribución por método de pago (sigue siendo un paquete aparte, decisión (1) de 3.1.2), la cuota ni los intereses de la compra como gasto, y ningún campo nuevo en las respuestas (decisión F3).
+- **El monto es el valor completo.** Una compra de $1.254.700 a 12 cuotas con E.A. 29,21 % (cuota $119.802,13) suma $1.254.700 en su categoría, en el mes de su `fecha`: no suma la cuota ni los intereses, y no se reparte por mes de cada cuota ni por `primerPago`.
+- **Los avances (`tipo` `AVANCE`) no cuentan:** son dinero recibido, no gasto (ADR-014). Un avance se guarda con la categoría general de respaldo de egresos (ver `criterios/05-tarjetas.md`), así que debe excluirse por su `tipo`, no por la categoría.
+
+### Decisiones que necesito de ti antes de escribir las pruebas
+
+> Decisión F1 — **mes que solo tiene compras con tarjeta en la comparación.** Hoy `periodos` lista únicamente los meses con al menos una transacción, y CA-RF16-07 dice que los tres tipos devuelven los mismos meses. Con las compras, un mes de solo compras tiene gasto por categoría pero ninguna transacción. **Opciones:** (R) para `tipo=categoria`, un mes con al menos una compra `COMPRA` cuenta como «mes con movimientos» (aparece con su `total` y sus `categorias`, y entra en el rango efectivo de `desde`/`hasta` abiertos y en el tope de 120 meses); para `balance` e `ingresos-egresos` la lista no cambia (no hay transacciones, así que ese mes no aparece, y el balance sigue siendo flujo de caja). CA-RF16-07 pasa a decir «los mismos meses, salvo los meses con solo compras en `tipo=categoria`». (B) el mes con solo compras cuenta en los tres tipos: aparecería con `balance` 0 o `ingresos` 0 y `egresos` 0; cambia el contrato de `balance` e `ingresos-egresos` y la lista de meses vuelve a ser común a los tres tipos. (C) no cuenta en ninguno: el gasto de ese mes con tarjeta no aparece en la comparación y la comparación contradice a `GET /reportes/categorias?mes=<mes>`. Los criterios abajo siguen (R). Afecta a CA-RF15-17 a 19, CA-RF16-10 y 11, y modifica CA-RF16-07.
+
+> Decisión F2 — **`GET /reportes/periodo` y la coincidencia con `egresos`.** CA-RF18-08 dice que el `total` por categoría es igual a `egresos` del resumen; con compras deja de cumplirse. **Opciones:** (R) no se toca el resumen: no se agrega ningún campo (ni `comprasTarjeta` ni nada parecido); el `total` por categoría pasa a ser `egresos` + el valor de las compras `COMPRA` del mes (que se calcula con las propias compras), y el resumen conserva sus 9 campos y su significado. (B) agregar un campo al resumen (por ejemplo `comprasTarjeta`: suma de las compras del periodo) para que el frontend pueda explicar la diferencia; amplía el contrato de `GET /reportes/periodo`, del que depende el Adapter, y obliga a cambiar CA-RF20-12 (forma estable). Los criterios siguen (R). Afecta a CA-RF18-08 (modificado), CA-RF20-13 (regresión) y CA-RF20-12 (sin cambio).
+
+> Decisión F3 — **contrato de las respuestas.** **Opciones:** (R) ninguna respuesta recibe campos nuevos: `GET /reportes/categorias`, `GET /reportes/comparacion` y `GET /ahorro/recomendaciones` conservan exactamente las propiedades de CA-RF18-15, CA-RF16-08 y CA-RF46-32; solo cambian las cifras. La entrada de una categoría no distingue qué parte vino de compras con tarjeta. (B) agregar a cada entrada de categoría un desglose (por ejemplo `conTarjeta`); es más informativo, pero amplía el contrato en tres endpoints y en el Adapter del frontend, y hay que decidir qué incluye (compras brutas, sin avances). Los criterios siguen (R). Afecta a CA-RF18-31, CA-RF16-18 y CA-RF46-32 (este último sin cambio).
+
+> Decisión F4 — **meses de la evolución.** Que un mes solo con compras no aparezca en `GET /reportes/comparacion?tipo=balance` ni en `GET /reportes/evolucion` (ni extienda su rango por defecto) es consecuencia de F1 (R) y de que el balance es flujo de caja. No es una decisión nueva, pero se anota porque el frontend verá meses con gasto por categoría que no aparecen en la serie de balance. Si prefieres lo contrario, es la opción (B) de F1 y se reabre CA-RF19.
+
+### Criterios nuevos
+
+Todos los casos de compras usan la tarjeta «Visa» del usuario con `tasaEAAplicada` 0,2921 y `cuotas` 12, salvo que digan otra cosa; el monto que cuenta es siempre `valor`. «Categorías» son las generales del sistema (Hogar, Alimentación, Transporte, Salud, «Otros egresos» de respaldo) y las personales del usuario. Los casos usan `?mes=2026-10`, salvo que se diga otra cosa.
+
+#### RF-18 — `GET /reportes/categorias` con compras
+
+##### CA-RF18-16 — Una compra suma por su categoría con su valor completo
+
+- **Dado** una compra `COMPRA` de Hogar de $1.254.700 a 12 cuotas con E.A. 29,21 % (cuota $119.802,13) con `fecha` el 10 de octubre de 2026 y `primerPago` `2026-11`, y ningún otro movimiento
+- **Cuando** consulta el reporte por categoría
+- **Entonces** responde 200 con `total` 1.254.700 y una sola entrada, Hogar, con `total` 1.254.700 y `porcentaje` 100; no aparece la cuota de 119.802,13 ni los intereses
+
+##### CA-RF18-17 — El gasto directo y las compras de la misma categoría son una sola entrada
+
+- **Dado** egresos ordinarios de Alimentación de $45.000 y $80.000, una compra de Alimentación de $75.000 y un egreso ordinario de Transporte de $50.000, todos en octubre de 2026
+- **Cuando** consulta el reporte
+- **Entonces** `total` es 250.000 y hay una sola entrada de Alimentación con `total` 200.000 (`porcentaje` 80) y una de Transporte con 50.000 (20); no hay dos entradas de Alimentación
+
+##### CA-RF18-18 — El orden y los porcentajes consideran las dos fuentes
+
+- **Dado** un egreso ordinario de Hogar de $100.000, una compra de Salud de $300.000 y una compra de Transporte de $100.000
+- **Cuando** consulta el reporte
+- **Entonces** `total` es 500.000 y las entradas salen en este orden: Salud (300.000, 60), Hogar (100.000, 20) y Transporte (100.000, 20): mayor `total` primero y, en empate, por `nombre` de la A a la Z, también cuando la categoría solo tiene compras
+
+##### CA-RF18-19 — Varias compras, de varias tarjetas, se suman
+
+- **Dado** tres compras de Alimentación en octubre de 2026: $40.000 y $60.000 con la tarjeta «Visa» y $100.000 con otra tarjeta del usuario
+- **Cuando** consulta el reporte
+- **Entonces** hay una sola entrada de Alimentación con `total` 200.000
+
+##### CA-RF18-20 — Un mes con solo compras responde con ellas
+
+- **Dado** un usuario sin ninguna transacción, con una compra de Hogar de $300.000 y otra de Salud de $100.000 en octubre de 2026
+- **Cuando** consulta el reporte
+- **Entonces** responde 200 con `total` 400.000 y las entradas Hogar (300.000, 75) y Salud (100.000, 25); no responde vacío ni da error
+
+##### CA-RF18-21 — Los avances no cuentan
+
+- **Dado** en octubre de 2026 un avance en efectivo de $500.000 (con su transacción `DINERO_RECIBIDO` y su compra `AVANCE` en la categoría de respaldo «Otros egresos») y una compra `COMPRA` de Hogar de $80.000
+- **Cuando** consulta el reporte
+- **Entonces** `total` es 80.000 y la única entrada es Hogar (no aparece «Otros egresos» con 500.000: ADR-014, un avance es dinero recibido, no gasto); y con el avance como único movimiento, `total` es 0 y `categorias` es `[]`
+
+##### CA-RF18-22 — El pago de la tarjeta y el abono siguen sin contar, sin contar dos veces
+
+- **Dado** una compra de Hogar de $1.254.700 en octubre de 2026 y, en el mismo mes, un `PAGO_TARJETA` de $119.802,13, un `ABONO_DEUDA` de $200.000, un ingreso ordinario de $3.000.000 y un `DINERO_RECIBIDO` de $1.000.000
+- **Cuando** consulta el reporte de octubre y el de noviembre (con un `PAGO_TARJETA` de $119.802,13 el 5 de noviembre)
+- **Entonces** octubre responde `total` 1.254.700 con la entrada Hogar 1.254.700 (el pago, el abono, el ingreso y el préstamo no suman) y noviembre responde `total` 0 y `categorias` `[]` (la cuota pagada en noviembre no es gasto por categoría: la compra ya contó entera en octubre)
+
+##### CA-RF18-23 — La compra cuenta en el mes de su `fecha`, no en el de `primerPago`
+
+- **Dado** una compra de Hogar de $1.200.000 a 12 cuotas con `fecha` el 10 de noviembre de 2026 y `primerPago` `2026-12`
+- **Cuando** consulta los meses `2026-10`, `2026-11`, `2026-12` y `2027-01`
+- **Entonces** solo `2026-11` trae gasto (Hogar 1.200.000); los otros tres responden `total` 0 y `categorias` `[]` (no se reparte por cuota ni por el mes del primer pago)
+
+##### CA-RF18-24 — Una compra cuya categoría no se encuentra no se pierde
+
+- **Dado** una compra de $30.000 cuyo `categoriaId` no corresponde a ninguna categoría y un egreso ordinario de $70.000 en Hogar
+- **Cuando** consulta el reporte
+- **Entonces** `total` es 100.000 y hay una entrada con `categoriaId` `null`, `nombre` `Sin categoría` y `total` 30.000, además de la de Hogar (igual que CA-RF18-11)
+
+##### CA-RF18-25 — El gasto sin categoría de las dos fuentes es una sola entrada
+
+- **Dado** una compra de $20.000 y un egreso ordinario de $10.000, cada uno con una categoría distinta que no se encuentra
+- **Cuando** consulta el reporte
+- **Entonces** hay una sola entrada `Sin categoría` con `total` 30.000 y `total` general 30.000
+
+##### CA-RF18-26 — Las compras de otro usuario no cuentan
+
+- **Dado** compras de otro usuario en el mismo mes, en categorías generales (Hogar) y en categorías personales de ese otro usuario, y una compra propia de Hogar de $50.000
+- **Cuando** el usuario consulta su reporte
+- **Entonces** `total` es 50.000 y la única entrada es Hogar con 50.000; nada de la categoría personal del otro usuario
+
+##### CA-RF18-27 — Los bordes del mes con compras
+
+- **Dado** compras de $1.000 en Hogar el 31 de agosto, el 1 de septiembre, el 30 de septiembre y el 1 de octubre de 2026
+- **Cuando** consulta `?mes=2026-09`
+- **Entonces** `desde` es `2026-09-01`, `hasta` es `2026-09-30` y `total` es 2.000 (cuentan solo las del 1 y el 30 de septiembre); y, con compras de $1.000 el 29 de febrero y el 1 de marzo de 2028, `?mes=2028-02` tiene `hasta` `2028-02-29` y `total` 1.000
+
+##### CA-RF18-28 — Un rango `desde`/`hasta` con compras, ambos extremos incluidos
+
+- **Dado** compras de $1.000 en Hogar el 9, el 10, el 15, el 20 y el 21 de octubre de 2026, y un egreso ordinario de $1.000 el 20 de octubre
+- **Cuando** consulta `?desde=2026-10-10&hasta=2026-10-20`
+- **Entonces** `total` es 4.000 (compras del 10, 15 y 20 más el egreso del 20) y con `desde` igual a `hasta` (`2026-10-15`) cuenta solo la del 15
+
+##### CA-RF13-13 — El mes actual por defecto, con compras, sigue la zona horaria
+
+- **Dado** que en UTC es el 1 de noviembre de 2026, 01:00 (en Bogotá es el 31 de octubre, 8:00 p. m.) y el usuario tiene una compra de Hogar de $10.000 el 20 de octubre y otra de $20.000 el 5 de noviembre
+- **Cuando** consulta sin `mes` ni rango, con `X-Zona-Horaria: America/Bogota`, y luego sin el header
+- **Entonces** con el header `desde` es `2026-10-01` y `total` 10.000; sin él (UTC) `desde` es `2026-11-01` y `total` 20.000, como en CA-RF13-04 y CA-RF13-05 con transacciones
+
+##### CA-RF18-29 — Precisión completa con las dos fuentes
+
+- **Dado** un egreso ordinario de Alimentación de $100,10 y una compra de Alimentación de $200,20; y, en otro caso, $100.000 en cada una de tres categorías (una por compra, una por egreso y una con una compra y un egreso de $50.000)
+- **Cuando** consulta el reporte
+- **Entonces** Alimentación tiene `total` 300,30 (sin redondear) y, en el segundo caso, cada `porcentaje` es 33,333… y los tres suman 100 (RNF-11)
+
+##### CA-RF18-30 — Los cambios en las compras se reflejan al consultar
+
+- **Dado** una compra de Hogar de $45.000 en octubre y el reporte consultado con Hogar en 45.000
+- **Cuando** el usuario, en este orden, registra una compra de Salud de $5.000, cambia la primera a la categoría Transporte, cambia el valor de la segunda a $8.000 y elimina la de Salud (con `POST`, `PATCH` y `DELETE` de `/tarjetas/:tarjetaId/compras`), y consulta después de cada paso
+- **Entonces** el reporte muestra: Hogar 45.000 y Salud 5.000; Transporte 45.000 y Salud 5.000; Transporte 45.000 y Salud 8.000; y al final solo Transporte 45.000, sin datos guardados que se queden viejos
+
+##### CA-RF18-31 — Forma estable de la respuesta
+
+- **Dado** una consulta con compras y transacciones en el mes
+- **Cuando** responde 200
+- **Entonces** el cuerpo tiene exactamente `desde`, `hasta`, `total` y `categorias`, y cada entrada exactamente `categoriaId`, `nombre`, `total` y `porcentaje`, igual que CA-RF18-15; no aparecen `tarjetaId`, `compraId`, `tipo` ni ningún campo que distinga la fuente (decisión F3)
+
+##### CA-RF18-08 (modificado) — El total es la suma de las entradas y es `egresos` más las compras del mes
+
+> Cambio aprobado de un criterio: reemplaza el texto de CA-RF18-08.
+
+- **Dado** gastos en varias categorías y los demás movimientos del caso CA-RF18-07, con y sin compras `COMPRA` en el mes (y un avance, que no cuenta)
+- **Cuando** consulta el reporte por categoría y el resumen `GET /reportes/periodo` del mismo periodo
+- **Entonces** `total` es igual a la suma de los `total` de las entradas y a `egresos` del resumen **más** la suma del `valor` de las compras `COMPRA` del mes; sin compras ese término es 0 y `total` sigue siendo igual a `egresos`; el resumen no incluye las compras (decisión F2)
+
+> Cambia en las pruebas existentes: la prueba de CA-RF18-08 en `src/reportes/reportes-categorias.integration.spec.ts` no tiene compras, así que sigue cumpliéndose sin cambios; hay que **agregar** una prueba nueva con compras (y un avance) que verifique la nueva igualdad. No se reescribe la prueba aprobada.
+
+#### RF-16 y RF-15 — `GET /reportes/comparacion` con compras
+
+Los casos usan los datos base de `criterios/03-reportes-comparacion-evolucion.md` salvo que se diga otra cosa; las compras que se agregan son de la tarjeta «Visa».
+
+##### CA-RF16-09 — `tipo=categoria` incluye las compras de cada mes
+
+- **Dado** los datos base y una compra de Alimentación de $100.000 con `fecha` el 12 de septiembre de 2026, una de Hogar de $1.254.700 el 20 de octubre de 2026 y un avance de $500.000 el 3 de julio de 2026 (con su transacción `DINERO_RECIBIDO`)
+- **Cuando** consulta `?tipo=categoria`
+- **Entonces** `2026-07` sigue con `total` 1.000.000 y Hogar 1.000.000 (el avance no cuenta); `2026-09` pasa a `total` 1.000.000 con Alimentación 700.000 (70), Transporte 300.000 (30); y `2026-10` pasa a `total` 2.509.400 con Alimentación 1.254.700 (50) y Hogar 1.254.700 (50), en ese orden (empate: por nombre)
+
+##### CA-RF16-10 — Las cifras de cada mes coinciden con `GET /reportes/categorias` del mes
+
+- **Dado** los datos del caso anterior
+- **Cuando** consulta `?tipo=categoria` y luego `GET /reportes/categorias?mes=<mes>` de cada mes
+- **Entonces** el `total` y las entradas (`categoriaId`, `nombre`, `total`, `porcentaje`, en el mismo orden) de cada mes son iguales (como CA-RF15-13, ahora con compras)
+
+##### CA-RF15-17 — Un mes que solo tiene compras cuenta como mes con movimientos en `tipo=categoria`
+
+> Depende de la decisión F1 (R).
+
+- **Dado** los datos base y, además, una compra de Hogar de $200.000 el 15 de agosto de 2026 (agosto no tiene transacciones)
+- **Cuando** consulta `?tipo=categoria`
+- **Entonces** `periodos` trae cuatro elementos, en este orden: `2026-07`, `2026-08` (con `total` 200.000 y Hogar 200.000, `porcentaje` 100), `2026-09` y `2026-10`; `desde` `2026-07` y `hasta` `2026-10`
+
+##### CA-RF15-18 — Los extremos abiertos incluyen los meses con solo compras
+
+- **Dado** los datos base y una compra de Hogar de $200.000 el 15 de junio de 2026 y otra de $300.000 el 10 de diciembre de 2026 (meses sin transacciones)
+- **Cuando** consulta `?tipo=categoria`, y por otro lado `?tipo=categoria&desde=2026-09`
+- **Entonces** la primera responde `desde` `2026-06` y `hasta` `2026-12`, con los cinco meses con movimientos (`2026-06`, `2026-07`, `2026-09`, `2026-10`, `2026-12`); la segunda responde `desde` `2026-09` y `hasta` `2026-12` con `2026-09`, `2026-10` y `2026-12`
+
+##### CA-RF15-19 — Un usuario con solo compras: `categoria` las lista, los otros tipos siguen vacíos
+
+- **Dado** un usuario sin ninguna transacción y con una compra de Hogar de $300.000 el 10 de octubre de 2026
+- **Cuando** consulta la comparación sin rango con `tipo=categoria`, `tipo=balance` y `tipo=ingresos-egresos`
+- **Entonces** `categoria` responde `desde` y `hasta` `2026-10` y `periodos` con ese mes (total 300.000, Hogar 100 %); `balance` e `ingresos-egresos` responden `periodos` `[]`, `desde` `null` y `hasta` `null` (no hay transacciones: F1)
+
+##### CA-RF16-11 — Un rango explícito con meses de solo compras
+
+- **Dado** una compra de Hogar de $200.000 el 15 de agosto de 2026 (mes sin transacciones) y los datos base
+- **Cuando** consulta `?tipo=categoria&desde=2026-08&hasta=2026-08`, y luego `?tipo=categoria&desde=2026-10&hasta=2026-10`
+- **Entonces** la primera responde un solo periodo, `2026-08` (total 200.000); la segunda no incluye agosto (solo `2026-10`)
+
+##### CA-RF15-20 — El tope de 120 meses considera los meses con solo compras
+
+- **Dado** una compra de Hogar de $1.000 el 15 de enero de 2016 (mes sin transacciones) y los datos base (primer mes con transacciones `2026-07`)
+- **Cuando** consulta `?tipo=categoria` sin rango, y luego `?tipo=balance` sin rango
+- **Entonces** la primera responde 400 con un mensaje que dice que el rango no puede abarcar más de 120 meses (de `2016-01` a `2026-10` hay 130 meses); la segunda responde 200 con `2026-07` a `2026-10` (la compra no cuenta en `balance`)
+
+##### CA-RF16-12 — Un mes cuyo único movimiento es un avance aparece vacío
+
+- **Dado** un mes (`2026-11`) cuyo único movimiento es un avance en efectivo de $500.000 (su transacción `DINERO_RECIBIDO` y su compra `AVANCE`), y otro mes con un ingreso ordinario
+- **Cuando** consulta `?tipo=categoria`
+- **Entonces** `2026-11` aparece (por su transacción) con `total` 0 y `categorias` `[]`, sin la categoría de respaldo (como CA-RF16-04)
+
+##### CA-RF16-13 — Las compras de otro usuario no crean meses ni cifras
+
+- **Dado** compras de otro usuario en los mismos meses y en `2026-05` (mes en que el usuario A no tiene nada), en categorías generales y personales de ese otro usuario
+- **Cuando** el usuario A consulta `?tipo=categoria`
+- **Entonces** las cifras no incluyen nada de esas compras y `2026-05` no aparece
+
+##### CA-RF16-14 — Una compra con categoría que no se encuentra va a «Sin categoría» en la comparación
+
+- **Dado** una compra de $30.000 cuyo `categoriaId` no corresponde a ninguna categoría y un egreso de $70.000 en Hogar, en el mismo mes
+- **Cuando** consulta `?tipo=categoria`
+- **Entonces** ese mes tiene `total` 100.000 y una entrada `Sin categoría` con 30.000 (como CA-RF16-05)
+
+##### CA-RF16-15 — Los meses se separan por el día calendario también con compras
+
+- **Dado** compras de $1.000 en Hogar el 31 de agosto y el 1 de septiembre de 2026, el 29 de febrero y el 1 de marzo de 2028, y el 31 de diciembre de 2026 y el 1 de enero de 2027 (sin transacciones en esos meses)
+- **Cuando** consulta `?tipo=categoria`
+- **Entonces** cada día cae en su mes (`2026-08`, `2026-09`, `2026-12`, `2027-01`, `2028-02`, `2028-03`), con `total` 1.000 cada uno
+
+##### CA-RF16-16 — Los cambios en las compras se reflejan al consultar
+
+- **Dado** los datos base y la comparación `tipo=categoria` consultada
+- **Cuando** el usuario registra una compra de Hogar de $200.000 el 15 de noviembre de 2026 (mes sin transacciones), la cambia al 15 de octubre y luego la elimina, y consulta después de cada paso
+- **Entonces** `2026-11` aparece (con `hasta` `2026-11`); luego desaparece y `2026-10` suma 200.000 en Hogar; y al final todo vuelve a los datos base
+
+##### CA-RF16-07 (modificado) — Cambiar el tipo no cambia los meses comparados, salvo los meses con solo compras
+
+> Cambio aprobado de un criterio: agrega la salvedad de la decisión F1 (R). Su prueba aprobada no cambia (los datos base no tienen compras); la verificación con compras es una prueba nueva.
+
+- **Dado** los datos base, con y sin meses que solo tienen compras
+- **Cuando** consulta los tres tipos con el mismo rango
+- **Entonces** `balance` e `ingresos-egresos` devuelven siempre los mismos `periodos`, `desde` y `hasta`; `categoria` devuelve los mismos y, además, los meses que solo tienen compras
+
+##### CA-RF16-17 — `balance` e `ingresos-egresos` no cambian con compras presentes (regresión)
+
+- **Dado** los datos base más compras de $1.254.700 el 20 de octubre y de $100.000 el 12 de septiembre de 2026, y una de $200.000 el 15 de agosto de 2026
+- **Cuando** consulta `?tipo=balance` y `?tipo=ingresos-egresos`
+- **Entonces** responden exactamente lo de CA-RF16-01 y CA-RF16-02 (balance 2.000.000, 1.780.197,87 y 1.245.300; ingresos 3.000.000, 3.000.000 y 2.500.000; egresos 1.000.000, 900.000 y 1.254.700), sin el mes `2026-08` y con `desde` `2026-07` y `hasta` `2026-10`
+
+##### CA-RF16-18 — Forma estable de la comparación
+
+- **Dado** cualquier consulta válida con compras
+- **Cuando** responde 200
+- **Entonces** la respuesta tiene exactamente las propiedades de CA-RF16-08, y cada elemento de `categoria` tiene exactamente `periodo`, `total` y `categorias` (cada entrada con `categoriaId`, `nombre`, `total` y `porcentaje`); ningún campo nuevo (decisión F3)
+
+#### RF-19 y RF-20 — Regresión: la evolución y el resumen del periodo no cambian
+
+##### CA-RF19-18 — La evolución no cambia con compras presentes
+
+- **Dado** los datos base más compras de $1.254.700 el 20 de octubre, de $200.000 el 15 de agosto y de $300.000 el 10 de diciembre de 2026
+- **Cuando** consulta `GET /reportes/evolucion` sin rango y con `desde=2026-05&hasta=2026-11`
+- **Entonces** responde lo de CA-RF19-01 (cuatro puntos de `2026-07` a `2026-10`, con `2026-08` en 0, y `hasta` `2026-10`: la compra de diciembre no extiende la serie) y lo de CA-RF19-05 (siete puntos, con 0 en agosto: la compra de agosto no cambia su balance)
+
+##### CA-RF20-13 — El resumen del periodo no cambia con compras presentes
+
+> Depende de la decisión F2 (R).
+
+- **Dado** un ingreso ordinario de $3.000.000 y un egreso ordinario de $50.000 en octubre de 2026, una compra de Hogar de $1.254.700 el 20 de octubre y, el 5 de noviembre, un `PAGO_TARJETA` de $119.802,13
+- **Cuando** consulta `GET /reportes/periodo?mes=2026-10` y `?mes=2026-11`
+- **Entonces** octubre responde `ingresos` 3.000.000, `egresos` 50.000, `pagosTarjeta` 0, `abonosDeuda` 0, `dineroRecibido` 0, `balance` 2.950.000 y `dineroDisponible` 2.950.000 (la compra no afecta el balance el día de la compra) y noviembre responde `pagosTarjeta` 119.802,13 y `balance` −119.802,13 (lo afecta el pago de la tarjeta); ambos con exactamente las nueve propiedades de CA-RF20-12
+
+#### Documentación Swagger
+
+La prueba nueva `src/reportes/reportes-swagger.spec.ts` (modelo: `src/ahorro/recomendaciones-swagger.spec.ts`) revisa el documento OpenAPI generado, ignorando mayúsculas y tildes. `src/common/swagger.spec.ts` sigue exigiendo etiqueta, resumen, descripción detallada, respuestas de error y `description` + `example` en cada propiedad de los DTO de esos endpoints.
+
+##### CA-RF18-32 — La descripción de `GET /reportes/categorias` explica las compras con tarjeta
+
+- **Dado** la documentación OpenAPI generada
+- **Cuando** se revisa `GET /reportes/categorias`
+- **Entonces** la descripción dice que el gasto por categoría incluye las compras con tarjeta de crédito por su valor completo (no la cuota) en el mes de su fecha, que los avances no cuentan (son dinero recibido), que los pagos de tarjeta y los abonos no cuentan (ADR-014) y que, por eso, el `total` ya no es igual a `egresos` de `GET /reportes/periodo`; y la `description` de `total` y de `categorias` en el DTO de respuesta menciona las compras con tarjeta
+
+##### CA-RF16-19 — La descripción de `GET /reportes/comparacion` explica el tipo `categoria` con compras
+
+- **Dado** la documentación OpenAPI generada
+- **Cuando** se revisa `GET /reportes/comparacion`
+- **Entonces** la descripción dice que `tipo=categoria` incluye las compras con tarjeta (no los avances), que un mes con solo compras aparece únicamente en `tipo=categoria` y que `balance` e `ingresos-egresos` no las incluyen (regla de flujo de caja); y la descripción de `categorias` y `total` del DTO de comparación lo menciona
+
+##### CA-RF18-33 — La etiqueta `reportes` y la descripción general lo recogen
+
+- **Dado** la documentación OpenAPI generada
+- **Cuando** se revisa la descripción de la etiqueta `reportes` (en `src/common/swagger.ts`) y la descripción general de la API
+- **Entonces** la de `reportes` dice que la distribución por categoría y la comparación `categoria` incluyen las compras con tarjeta (no los avances) y deja de decir que solo cuenta egresos ordinarios; y la descripción general (sección de reglas para el cliente) dice que el gasto por categoría suma las compras con tarjeta mientras que el balance no las cuenta hasta el pago de la tarjeta
+
+---
+
+## Resumen de cambios sobre lo ya aprobado (paquete 3.1.5)
+
+- **Criterios modificados (aprobado):** CA-RF18-08 (total = suma de las entradas = `egresos` + compras `COMPRA` del mes), CA-RF16-07 (salvedad de los meses con solo compras en `tipo=categoria`). En `criterios/04-recomendaciones.md`: CA-RF46-57 deja de valer (la compra con tarjeta ahora cuenta; ver CA-RF46-64), la nota de CA-RF46-47, el texto de la decisión E1 y CA-RF46-61 (la descripción menciona las compras con tarjeta).
+- **Criterios sin cambio de texto:** CA-RF18-07 (sigue cierto: solo transacciones), CA-RF20-12 (forma del resumen, decisión F2 (R)), CA-RF15-13, CA-RF15-12 y CA-RF16-04/05 (valen sin compras).
+- **Pruebas existentes que cambian:** `src/ahorro/recomendaciones-categorias.integration.spec.ts`, la prueba de CA-RF46-57 (hoy afirma lo contrario); `src/ahorro/recomendaciones-swagger.spec.ts` (nuevo texto exigido en la descripción). Las de `reportes-categorias.integration.spec.ts` (CA-RF18-08 incluida) y `reportes-comparacion.integration.spec.ts` (CA-RF16-07 incluida) siguen cumpliéndose sin cambios: sus datos no tienen compras. Cualquier cambio en una prueba aprobada necesita aprobación del desarrollador.

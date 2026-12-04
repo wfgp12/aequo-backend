@@ -14,7 +14,7 @@ export class ComparacionQueryDto extends EvolucionQueryDto {
     enum: TipoComparacion,
     example: TipoComparacion.BALANCE,
     description:
-      'Qué se compara en cada mes. `balance`: el balance del mes; `ingresos-egresos`: el ingreso y el gasto propios; `categoria`: el gasto total y su distribución por categoría. Obligatorio.',
+      'Qué se compara en cada mes. `balance`: el balance del mes; `ingresos-egresos`: el ingreso y el gasto propios; `categoria`: el gasto total y su distribución por categoría, con las compras con tarjeta incluidas. Obligatorio.',
   })
   @IsIn(Object.values(TipoComparacion), {
     message: `tipo debe ser uno de: ${Object.values(TipoComparacion).join(', ')}`,

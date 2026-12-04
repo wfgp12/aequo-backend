@@ -7,6 +7,8 @@ import request from 'supertest';
 import { AuthModule } from '../../src/auth/auth.module.js';
 import { FIREBASE_AUTH } from '../../src/auth/firebase-auth.provider.js';
 import { TokenService } from '../../src/auth/token.service.js';
+import { AhorroModule } from '../../src/ahorro/ahorro.module.js';
+import { MetaAhorro } from '../../src/ahorro/meta-ahorro.schema.js';
 import { Categoria } from '../../src/categorias/categoria.schema.js';
 import { CategoriasModule } from '../../src/categorias/categorias.module.js';
 import { crearValidationPipe } from '../../src/common/validation-pipe.js';
@@ -19,6 +21,7 @@ import { Transaccion } from '../../src/transacciones/transaccion.schema.js';
 import { TransaccionesModule } from '../../src/transacciones/transacciones.module.js';
 import { Usuario } from '../../src/usuarios/usuario.schema.js';
 import { UsuariosController } from '../../src/usuarios/usuarios.controller.js';
+import { MetasConAgregacion } from '../ahorro/arnes-progreso.js';
 import { OTRO_USUARIO_ID, SECRETO_JWT, USUARIO_ID } from '../comun/ayudas.js';
 import {
   type ColeccionEnMemoria,
@@ -187,6 +190,8 @@ export interface EntornoCompras {
   transacciones: TransaccionesRealesEnMemoria;
   categorias: CategoriasRealesEnMemoria;
   claves: IdempotenciasEnMemoria;
+  /** Metas de ahorro en memoria (solo se usan con `usarEntornoCompras({ conAhorro: true })`). */
+  metas: MetasConAgregacion;
   /** Token del usuario A (USUARIO_ID). Se vuelve a emitir con `hoyEs`. */
   token: string;
   /** Token del usuario B (OTRO_USUARIO_ID). */
@@ -295,6 +300,10 @@ export interface EntornoCompras {
   evolucion(consulta?: string, opciones?: Opciones): request.Test;
   /** `GET /reportes/comparacion` con la query (`'tipo=balance'`). */
   comparacion(consulta?: string, opciones?: Opciones): request.Test;
+  /** `GET /ahorro/recomendaciones` con la query (`'mes=2026-11'`). Solo con `conAhorro: true` (paquete 3.1.5). */
+  recomendaciones(consulta?: string, opciones?: Opciones): request.Test;
+  /** Siembra una meta `MONTO_FIJO` del usuario A para ese mes (`YYYY-MM`). Solo con `conAhorro: true`. */
+  sembrarMetaFija(valorObjetivo: number, periodo: string): Promise<unknown>;
   /** `DELETE /usuarios/me`. */
   eliminarCuenta(opciones?: Opciones): request.Test;
   /** Fija «hoy» (solo `Date`) y vuelve a emitir las sesiones para que sean coherentes con el reloj simulado. */
@@ -337,8 +346,12 @@ export interface EntornoCompras {
   sembrarTransaccion(datos?: Doc, usuarioId?: string): Promise<string>;
 }
 
-/** Monta una aplicación nueva antes de cada prueba y la cierra después. Devuelve el entorno (se rellena en `beforeEach`). */
-export function usarEntornoCompras(): EntornoCompras {
+/**
+ * Monta una aplicación nueva antes de cada prueba y la cierra después. Devuelve el entorno (se rellena en `beforeEach`).
+ * Con `conAhorro`, la aplicación incluye también `AhorroModule` (paquete 3.1.5: comprobar que registrar o eliminar una
+ * compra por la API se refleja en `GET /ahorro/recomendaciones`).
+ */
+export function usarEntornoCompras({ conAhorro = false } = {}): EntornoCompras {
   const entorno = {} as EntornoCompras;
 
   beforeEach(async () => {
@@ -349,6 +362,7 @@ export function usarEntornoCompras(): EntornoCompras {
     const transacciones = new TransaccionesRealesEnMemoria();
     const categorias = new CategoriasRealesEnMemoria();
     const claves = new IdempotenciasEnMemoria();
+    const metas = new MetasConAgregacion();
     // Las generales se siembran antes de arrancar la app: así la siembra del arranque (CategoriasSemilla) no agrega otras.
     const sembrarCategoria = (
       nombre: string,
@@ -410,6 +424,7 @@ export function usarEntornoCompras(): EntornoCompras {
         CategoriasModule,
         TransaccionesModule,
         ReportesModule,
+        ...(conAhorro ? [AhorroModule] : []),
       ],
       controllers: [UsuariosController],
     })
@@ -428,6 +443,8 @@ export function usarEntornoCompras(): EntornoCompras {
       .useValue(categorias)
       .overrideProvider(getModelToken(Idempotencia.name))
       .useValue(claves)
+      .overrideProvider(getModelToken(MetaAhorro.name))
+      .useValue(metas)
       .overrideProvider(FIREBASE_AUTH)
       .useValue({})
       .compile();
@@ -477,6 +494,7 @@ export function usarEntornoCompras(): EntornoCompras {
       transacciones,
       categorias,
       claves,
+      metas,
       token: tokens.generar(USUARIO_ID),
       tokenOtro: tokens.generar(OTRO_USUARIO_ID),
       hogar,
@@ -633,6 +651,15 @@ export function usarEntornoCompras(): EntornoCompras {
           undefined,
           opciones,
         ),
+      recomendaciones: (texto = '', opciones?: Opciones) =>
+        enviar('get', `/ahorro/recomendaciones${consulta(texto)}`, undefined, opciones),
+      sembrarMetaFija: (valorObjetivo: number, periodo: string) =>
+        metas.create({
+          usuarioId: USUARIO_ID,
+          tipoMeta: 'MONTO_FIJO',
+          valorObjetivo,
+          periodo: new Date(`${periodo}-01T00:00:00Z`),
+        }),
       eliminarCuenta: (opciones?: Opciones) =>
         enviar('delete', '/usuarios/me', undefined, opciones),
       hoyEs: (iso: string) => {

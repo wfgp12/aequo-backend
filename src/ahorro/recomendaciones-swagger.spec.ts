@@ -99,4 +99,31 @@ describe('Swagger de GET /ahorro/recomendaciones (RF-46, 4.2.2)', () => {
 
     expect([...valores].sort()).toEqual([...CODIGOS].sort());
   });
+
+  // Paquete 3.1.5 (amplía CA-RF46-61): el gasto por categoría incluye las compras con tarjeta.
+  const plano = (texto: string | undefined) =>
+    (texto ?? '')
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase();
+
+  it('CA-RF46-75 la descripción del endpoint dice que el gasto por categoría incluye las compras con tarjeta', () => {
+    const descripcion = plano(operacion()?.description);
+
+    expect(descripcion).toContain('compras con tarjeta');
+    expect(descripcion).toMatch(/avances?/);
+    expect(descripcion).toContain('valor completo');
+    expect(descripcion).toContain('/reportes/categorias');
+    // Las compras no cambian el ahorro del mes (no son egresos hasta que se paga la tarjeta).
+    expect(descripcion).toMatch(/compras[^.]*(no (cambian|afectan|modifican|restan)|sin (cambiar|afectar))[^.]*ahorrodelmes|ahorrodelmes[^.]*compras[^.]*(no|sin)/);
+    // La frase vieja («No incluye ... compras con tarjeta») ya no vale.
+    expect(descripcion).not.toMatch(/no incluye[^.]*compras con tarjeta/);
+  });
+
+  it('CA-RF46-75 la etiqueta ahorro recoge que el gasto por categoría incluye las compras con tarjeta', () => {
+    const etiqueta = plano(documento.tags?.find((t) => t.name === 'ahorro')?.description);
+
+    expect(etiqueta).toContain('compras con tarjeta');
+    expect(etiqueta).toMatch(/gasto por categoria[^.]*compras con tarjeta|compras con tarjeta[^.]*gasto por categoria/);
+  });
 });

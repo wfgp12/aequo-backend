@@ -6,11 +6,16 @@ import { ColeccionEnMemoria, type Doc } from '../comun/coleccion-memoria.js';
 
 /**
  * Colección `comprascredito` en memoria, sobre el esquema real de 5.2.1: sin índices únicos (dos compras iguales son
- * legítimas). Está en test/ (no es producción).
+ * legítimas). Desde 3.1.5 los reportes leen las compras con `find` o con `aggregate` (`$match`, `$group` y `$sort`, como
+ * las transacciones), así que soporta las dos. Está en test/ (no es producción).
  */
 export class ComprasEnMemoria extends ColeccionEnMemoria {
   constructor() {
     super(CompraCreditoSchema, 'CompraCredito');
+  }
+
+  aggregate(etapas: Doc[]) {
+    return agregacion(this.docs, etapas);
   }
 }
 
