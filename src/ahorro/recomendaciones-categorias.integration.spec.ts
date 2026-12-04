@@ -4,7 +4,7 @@ import {
   recomendacion,
   sembrarMesBaseConCategorias,
 } from '../../test/ahorro/arnes-recomendaciones.js';
-import { cerca, USUARIO_ID, usarEntornoProgreso } from '../../test/ahorro/arnes-progreso.js';
+import { cerca, usarEntornoProgreso } from '../../test/ahorro/arnes-progreso.js';
 
 const ObjectId = mongoose.Types.ObjectId;
 
