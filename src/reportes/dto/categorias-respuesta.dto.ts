@@ -20,7 +20,7 @@ export class CategoriaGastoDto {
   @ApiProperty({
     type: Number,
     example: 600000,
-    description: 'Suma de los gastos propios de esa categoría en el periodo.',
+    description: 'Suma del gasto propio de esa categoría en el periodo: los egresos ordinarios más las compras con tarjeta de esa categoría, por su valor completo (no la cuota) y en el mes de la compra.',
   })
   total: number;
 
@@ -54,14 +54,14 @@ export class CategoriasRespuestaDto {
     type: Number,
     example: 1000000,
     description:
-      'Gasto propio del periodo: suma de los egresos ordinarios. Es igual a `egresos` de `GET /reportes/periodo` y a la suma de los `total` de `categorias`. Vale 0 si no hubo gastos.',
+      'Gasto propio del periodo: los egresos ordinarios más las compras con tarjeta (por su valor completo, en el mes de la compra). Es la suma de los `total` de `categorias` y ya no es igual a `egresos` de `GET /reportes/periodo`, que no incluye las compras. Los avances, los pagos de tarjeta y los abonos no cuentan. Vale 0 si no hubo gastos.',
   })
   total: number;
 
   @ApiProperty({
     type: [CategoriaGastoDto],
     description:
-      'Una entrada por cada categoría con gasto en el periodo, de mayor a menor `total` y, en empate, por `nombre` de la A a la Z. Vacío si no hubo gastos.',
+      'Una entrada por cada categoría con gasto en el periodo (egresos ordinarios y compras con tarjeta juntos, sin distinguir la fuente), de mayor a menor `total` y, en empate, por `nombre` de la A a la Z. Vacío si no hubo gastos.',
   })
   categorias: CategoriaGastoDto[];
 }

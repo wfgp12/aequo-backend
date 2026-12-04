@@ -91,11 +91,13 @@ Devuelve en qué categorías se fue el gasto del usuario dueño de la sesión en
 **Qué periodo consulta:** los mismos parámetros, reglas y mensajes de error que \`GET /reportes/periodo\`. Sin parámetros, el **mes actual** (el día de hoy se toma en la zona del header opcional \`X-Zona-Horaria\`, nombre IANA; sin el header, en UTC; un nombre inválido responde \`400\` aunque se envíe \`mes\` o un rango); \`mes=YYYY-MM\` para un mes; o \`desde\` + \`hasta\` (\`YYYY-MM-DD\`, ambos incluidos y siempre juntos) para un rango. \`mes\` no se combina con \`desde\` ni \`hasta\`. La respuesta devuelve \`desde\` y \`hasta\`, el periodo efectivo.
 
 **Qué cuenta (regla de flujo de caja, ADR-014)**
-- Solo el gasto propio: los egresos \`ORDINARIO\`. No cuentan los ingresos de ninguna clase, el dinero recibido, los pagos de tarjeta ni los abonos a deudas, para no contar dos veces lo que ya se gastó. Por eso \`total\` es igual a \`egresos\` de \`GET /reportes/periodo\`.
-- Por ahora solo suma transacciones. Las compras con tarjeta de crédito (que también cuentan por su categoría en el mes de la compra) se incorporarán con el módulo de tarjetas, y entonces \`total\` las incluirá.
+- Cuenta dos fuentes: los egresos \`ORDINARIO\` y las **compras con tarjeta** de crédito (tipo \`COMPRA\`), cada una por su categoría.
+- Una compra con tarjeta cuenta por su valor completo, no la cuota ni los intereses, y en el mes de la compra (su \`fecha\`), no en el del primer pago ni en el de cada cuota. Un movimiento y una compra de la misma categoría son una sola entrada: la respuesta no distingue la fuente.
+- No cuentan los ingresos de ninguna clase, el dinero recibido, los avances en efectivo (son dinero recibido, no gasto), los pagos de tarjeta ni los abonos a deudas, para no contar dos veces lo que ya se gastó: la compra ya cuenta el día que se hace y su pago después no.
+- Por eso \`total\` ya no es igual a \`egresos\` de \`GET /reportes/periodo\`: el resumen no incluye las compras (no afectan el balance hasta que se paga la tarjeta) y este reporte sí.
 
 **Cómo se arma la respuesta**
-- \`total\`: el gasto propio del periodo; es la suma de los \`total\` de \`categorias\`.
+- \`total\`: el gasto propio del periodo (egresos ordinarios más compras con tarjeta); es la suma de los \`total\` de \`categorias\`.
 - \`categorias\`: una entrada por cada categoría con gasto en el periodo (las que no tienen gasto no aparecen), de mayor a menor \`total\` y, en empate, por \`nombre\` de la A a la Z. Las categorías generales y las personales del usuario cuentan igual.
 - \`porcentaje\` = \`total\` de la categoría ÷ \`total\` × 100, sin redondear (el redondeo lo hace el cliente); con la precisión completa los porcentajes suman 100.
 - \`nombre\` es siempre el nombre actual de la categoría: si se renombra, el reporte muestra el nombre nuevo con el mismo \`categoriaId\`.
@@ -199,13 +201,15 @@ Devuelve, mes a mes, las cifras del usuario dueño de la sesión para comparar s
 
 **Qué meses aparecen**
 - Solo los meses del rango que tienen **al menos un movimiento de cualquier clase** (también uno solo de dinero recibido o de pago de tarjeta), de más antiguo a más reciente. **Los meses sin movimientos no aparecen** (a diferencia de \`GET /reportes/evolucion\`, que los rellena con 0).
-- El conjunto de meses es el mismo para los tres tipos. Un mes con movimientos pero sin gastos aparece en \`categoria\` con \`total\` 0 y \`categorias\` \`[]\`.
+- Con \`balance\` e \`ingresos-egresos\` solo cuentan los movimientos (las transacciones). Con \`categoria\` cuentan también las compras con tarjeta: un mes que **solo tiene compras** con tarjeta aparece en \`categoria\` y no en los otros dos tipos, y entra al rango efectivo y al tope de 120 meses cuando los extremos están abiertos. Los avances no son gasto (pero su transacción de dinero recibido sí cuenta como movimiento del mes).
+- Un mes con movimientos pero sin gastos aparece en \`categoria\` con \`total\` 0 y \`categorias\` \`[]\`.
 - \`desde\` y \`hasta\` de la respuesta son el rango efectivo: lo enviado o, si se omitió, el primer o el último mes con movimientos.
 
 **Cómo se calculan las cifras (regla de flujo de caja, ADR-014)**
 - Cada cifra de un mes es igual a la del mismo mes en \`GET /reportes/periodo?mes=\` (\`balance\`, \`ingresos\`, \`egresos\`) y en \`GET /reportes/categorias?mes=\` (\`total\`, \`categorias\`, con el mismo orden, los mismos porcentajes y la misma entrada \`Sin categoría\`).
 - \`balance\` = ingresos ordinarios − egresos ordinarios − pagos de tarjeta − abonos a deudas; el dinero recibido no suma. Puede ser negativo.
-- \`ingresos\` es el ingreso propio (sin dinero recibido) y \`egresos\` el gasto propio (sin pagos de tarjeta ni abonos). Por categoría solo cuentan los egresos ordinarios.
+- \`ingresos\` es el ingreso propio (sin dinero recibido) y \`egresos\` el gasto propio (sin pagos de tarjeta ni abonos). \`balance\` e \`ingresos-egresos\` no incluyen las compras con tarjeta: una compra no afecta el balance el día que se hace, lo afecta el pago de la tarjeta.
+- Por categoría cuentan los egresos ordinarios y las compras con tarjeta (por su valor completo, en el mes de la compra); los avances, los pagos de tarjeta y los abonos no.
 - El mes de un movimiento es el de su \`fecha\` (día calendario, en UTC).
 - Los montos conservan la precisión completa; el redondeo lo hace el cliente.
 

@@ -24,7 +24,7 @@ export class RecomendacionesAhorroService {
 
   /**
    * Solo lee y no guarda nada (ADR-0015). Ingreso, egresos y meta salen del progreso, y el gasto por categoría del
-   * reporte por categoría de cada mes (mismas cifras que ve el usuario; ADR-014, sin compras con tarjeta, E1).
+   * reporte por categoría de cada mes (mismas cifras que ve el usuario; ADR-014: incluye las compras con tarjeta, 3.1.5).
    */
   async obtener(
     usuarioId: string,
