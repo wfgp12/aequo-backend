@@ -496,6 +496,22 @@ Salvo que un criterio diga otra cosa, «el mes base» es `2026-11` del usuario A
 - **Cuando** consulta `2026-11`
 - **Entonces** responde exactamente `[ META_CUBIERTA ]`: la compra con tarjeta no cuenta en el gasto por categoría, igual que en `GET /reportes/categorias` (ni en `egresos`, ADR-014); incluirla en ambos endpoints queda para un paquete aparte
 
+#### CA-RF46-62 — En enero se lee exactamente diciembre del año previo, no el mes actual ni otro cercano
+
+> Agregado en refuerzo, pendiente de aprobación. Complementa a CA-RF46-50, que usa 2027-01 y diciembre de 2026: con un reloj en diciembre de 2026 un `mes` vacío (el mes actual) daba el mismo resultado.
+
+- **Dado** la categoría `Mercado` con 1.000.000 en noviembre de 2098, 400.000 en diciembre de 2098, 600.000 en enero de 2099 y 900.000 en el mes actual real del servidor, sin meta
+- **Cuando** consulta `GET /ahorro/recomendaciones?mes=2099-01`
+- **Entonces** incluye un `CATEGORIA_DISPARADA` de `Mercado` con `gastoMes` 600.000, `gastoMesAnterior` 400.000 y `porcentajeAumento` 50 (solo diciembre del año previo cuenta como mes anterior)
+
+#### CA-RF46-63 — El mes anterior de los meses con un solo dígito previo se resuelve bien
+
+> Agregado en refuerzo, pendiente de aprobación.
+
+- **Dado** `Mercado` con 600.000 en el mes consultado, 400.000 en el mes anterior calendario y 1.000.000 en el mes anterior a ese (caso `2027-03`: febrero y enero; caso `2027-10`: septiembre y agosto), sin meta
+- **Cuando** consulta `GET /ahorro/recomendaciones?mes=<mes>`
+- **Entonces** el `CATEGORIA_DISPARADA` de `Mercado` trae `gastoMes` 600.000 y `gastoMesAnterior` 400.000 en ambos casos
+
 ### Datos de otros usuarios y consistencia
 
 #### CA-RF46-58 — Los datos de otro usuario nunca cuentan

@@ -238,4 +238,39 @@ describe('GET /ahorro/recomendaciones: gasto por categoría y mes anterior (RF-4
 
     expect(codigosDe(body)).toEqual(['META_CUBIERTA']);
   });
+
+  it('CA-RF46-62 en enero lee exactamente diciembre del año previo, no el mes actual ni otro cercano', async () => {
+    const mercado = entorno.categoria('Mercado');
+    // Año lejano para que «el mes actual del reloj» nunca coincida con diciembre de 2098.
+    entorno.egresoEn(mercado, '2098-11-10', 1_000_000);
+    entorno.egresoEn(mercado, '2098-12-10', 400_000);
+    entorno.egresoEn(mercado, '2099-01-10', 600_000);
+    // Gasto en el mes actual real: solo lo vería quien leyera el mes equivocado.
+    entorno.egresoEn(mercado, `${new Date().toISOString().slice(0, 7)}-15`, 900_000);
+
+    const body = await consultar('2099-01');
+
+    const disparada = recomendacion(body, 'CATEGORIA_DISPARADA');
+    expect(disparada).toBeDefined();
+    expect(disparada?.datos).toMatchObject({ gastoMes: 600_000, gastoMesAnterior: 400_000 });
+    cerca(disparada?.datos.porcentajeAumento, 50);
+  });
+
+  const mesesConCero: Array<[string, string, string]> = [
+    ['2027-03', '2027-02', '2027-01'],
+    ['2027-10', '2027-09', '2027-08'],
+  ];
+
+  it.each(mesesConCero)('CA-RF46-63 el mes anterior de %s es %s', async (mes, anterior, otro) => {
+    const mercado = entorno.categoria('Mercado');
+    entorno.egresoEn(mercado, `${otro}-10`, 1_000_000);
+    entorno.egresoEn(mercado, `${anterior}-10`, 400_000);
+    entorno.egresoEn(mercado, `${mes}-10`, 600_000);
+
+    const body = await consultar(mes);
+
+    const disparada = recomendacion(body, 'CATEGORIA_DISPARADA');
+    expect(disparada).toBeDefined();
+    expect(disparada?.datos).toMatchObject({ gastoMes: 600_000, gastoMesAnterior: 400_000 });
+  });
 });
