@@ -7,6 +7,8 @@ import { MetasAhorroController } from './metas-ahorro.controller.js';
 import { MetasAhorroService } from './metas-ahorro.service.js';
 import { ProgresoAhorroController } from './progreso-ahorro.controller.js';
 import { ProgresoAhorroService } from './progreso-ahorro.service.js';
+import { RecomendacionesAhorroController } from './recomendaciones-ahorro.controller.js';
+import { RecomendacionesAhorroService } from './recomendaciones-ahorro.service.js';
 
 // Registrar el modelo aquí es lo que permite que AuthService.eliminarCuenta() borre las metas del usuario.
 // El progreso reutiliza ReportesService para no duplicar la regla de flujo de caja (ReportesModule no importa Ahorro).
@@ -16,7 +18,7 @@ import { ProgresoAhorroService } from './progreso-ahorro.service.js';
     ReportesModule,
     MongooseModule.forFeature([{ name: MetaAhorro.name, schema: MetaAhorroSchema }]),
   ],
-  controllers: [MetasAhorroController, ProgresoAhorroController],
-  providers: [MetasAhorroService, ProgresoAhorroService],
+  controllers: [MetasAhorroController, ProgresoAhorroController, RecomendacionesAhorroController],
+  providers: [MetasAhorroService, ProgresoAhorroService, RecomendacionesAhorroService],
 })
 export class AhorroModule {}
