@@ -1326,3 +1326,45 @@ Usuario A con sesión. **Deuda base:** «Juan Pérez», `SIN_INTERES`, con un pr
 - **RF-38:** CA-RF38-09 a CA-RF38-11.
 - **Total:** 32 criterios.
 - **Criterios aprobados que cambian si se aprueban las recomendaciones:** CA-RF34-29 y CA-ERR-04 (D5, D6); CA-ERR-11 y CA-ERR-12 (códigos nuevos).
+
+---
+
+## Refuerzo del 6.2.1
+
+> Agregado en refuerzo (Stryker de `deudas.service.ts`). **Pendiente de aprobación** del desarrollador. No cambian criterios aprobados: precisan lo que D1, D2 y CA-RF38-09 ya decían.
+
+### CA-RF37-29 — Fronteras exactas de la tolerancia de medio peso
+
+- **Dado** la deuda base (sin interés, préstamo de 500000, saldo 500.000)
+- **Cuando** A registra un abono de 499999,5 (queda exactamente 0,5) y, sobre la deuda en su estado inicial, otro de 500000,5 (quedaría exactamente −0,5)
+- **Entonces** el primero responde `201` con `saldo` 0,5 y la deuda **sigue activa** (`saldada` `false`); el segundo responde `409` `ABONO_EXCEDE_SALDO` y no se guarda nada
+
+> Decisión D1: `s ≥ 0,5` sigue activa; `s ≤ −0,5` se rechaza.
+
+### CA-RF37-30 — «Ya saldada» por el estado guardado o por el saldo
+
+- **Dado** una deuda con `saldada` `true` pero con saldo pendiente de 500.000 (guardada así en la base), y otra con `saldada` `false` pero saldo 0 (préstamo y abono de 500000 guardados así)
+- **Cuando** A registra un abono de 100 a cada una
+- **Entonces** ambas responden `409` `DEUDA_SALDADA` y no se guarda nada
+
+> Decisión D2: «si la deuda ya está saldada (`saldada` `true`) o su saldo actual es menor que 0,5».
+
+### CA-RF37-31 — Las escrituras de `saldada` solo tocan la deuda del abono
+
+- **Dado** dos deudas de A y el abono de la segunda
+- **Cuando** un abono salda la segunda; y, aparte, se elimina el abono que había saldado la segunda y la reabre; y, aparte, falla el borrado de ese abono después de reabrirla
+- **Entonces** la primera deuda conserva su `saldada` en los tres casos; en el último la segunda vuelve a quedar `saldada` `true`, el abono sigue y responde `500`; si en cambio la deuda no estaba saldada y el borrado falla, responde `500` y la deuda no cambia
+
+> Decisión D12 (compensación).
+
+### CA-RF38-12 — Orden de los empates en los listados
+
+- **Dado** tres abonos (y, aparte, tres préstamos) de la misma fecha de una deuda: dos con la misma hora de registro y uno registrado antes pero con hora posterior a los otros
+- **Cuando** A consulta `GET /deudas/<deuda>/abonos` y `GET /deudas` (`prestamos`)
+- **Entonces** salen por hora de registro más reciente primero y, a igual hora, el de id mayor primero
+
+> Decisiones D11 y 6.1.2 D7 (CA-RF38-09).
+
+### Índice del refuerzo
+
+- **RF-37:** CA-RF37-29 a CA-RF37-31. **RF-38:** CA-RF38-12. Total: 4 criterios.
