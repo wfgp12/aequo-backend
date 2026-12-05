@@ -122,7 +122,7 @@ describe('GET /deudas y DELETE /deudas/:deudaId/prestamos/:prestamoId (integraci
       expect(nuevo.body.deuda.tipoInteres).toBe('SIN_INTERES');
     });
 
-    it('CA-RF34-29 no elimina el único préstamo de una deuda con abonos', async () => {
+    it('CA-RF34-29 no elimina el único préstamo de una deuda con abonos (ver CA-RF34-39)', async () => {
       const deudaId = await e.sembrarDeuda();
       const prestamo = await e.sembrarPrestamo(deudaId);
       await e.sembrarAbono(deudaId);
@@ -131,7 +131,7 @@ describe('GET /deudas y DELETE /deudas/:deudaId/prestamos/:prestamoId (integraci
       const { status, body } = await e.eliminar(deudaId, prestamo);
 
       expect(status).toBe(409);
-      expect(body).toEqual(error409(MENSAJES.unicoConAbonos));
+      expect(body).toEqual(error409(MENSAJES.prestamoConAbonos));
       expect(e.foto()).toEqual(antes);
     });
 
