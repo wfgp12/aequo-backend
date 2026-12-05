@@ -10,13 +10,20 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { UsuarioActual } from '../auth/decoradores.js';
-import { ErrorConflictoDto, ErrorPrestamoNoEncontradoDto } from '../common/dto/error-respuesta.dto.js';
+import {
+  ErrorAbonoNoEncontradoDto,
+  ErrorConflictoDto,
+  ErrorDeudaNoEncontradaDto,
+  ErrorPrestamoNoEncontradoDto,
+} from '../common/dto/error-respuesta.dto.js';
 import { ApiZonaHoraria, ZonaHoraria } from '../common/zona-horaria.js';
 import { Idempotente } from '../idempotencia/idempotente.decorator.js';
 import { RespuestaInvalida, RespuestasComunes } from '../tarjetas/respuestas-api.js';
+import { AbonoRegistradoRespuestaDto, ListaAbonosRespuestaDto } from './dto/abono-respuesta.dto.js';
 import { DeudasService } from './deudas.service.js';
 import { ListaDeudasRespuestaDto, PrestamoRegistradoRespuestaDto } from './dto/deuda-respuesta.dto.js';
-import { IdPrestamoParamDto } from './dto/parametros.dto.js';
+import { IdAbonoParamDto, IdDeudaParamDto, IdPrestamoParamDto } from './dto/parametros.dto.js';
+import { RegistrarAbonoDto } from './dto/registrar-abono.dto.js';
 import { RegistrarPrestamoDto } from './dto/registrar-prestamo.dto.js';
 
 @ApiTags('deudas')
@@ -119,7 +126,7 @@ Elimina un préstamo propio de una deuda propia. **Requiere sesión:** header \`
 **Reglas a tener en cuenta**
 - Se borra la transacción del préstamo: \`dineroRecibido\` y \`dineroDisponible\` del mes bajan.
 - Si era el **único** préstamo de la deuda, se elimina también la deuda (así se corrigen el nombre y el interés).
-- Si es el único y la deuda tiene abonos, responde \`409\` y no se borra nada.
+- Si la deuda tiene **abonos**, no se elimina ninguno de sus préstamos: responde \`409\` (\`DEUDA_CON_ABONOS\`) y no se borra nada. Primero se eliminan los abonos (\`DELETE /deudas/:deudaId/abonos/:abonoId\`).
 - Deuda ajena o inexistente: \`404\` \`Deuda no encontrada\`. Lo que no es un préstamo de esa deuda (ajeno, de otra deuda, un abono, un egreso, ya eliminado): \`404\` \`Préstamo no encontrado\`.
 - Los préstamos no se pueden eliminar desde \`/transacciones\` (\`409\`).
 `.trim(),
@@ -135,9 +142,139 @@ Elimina un préstamo propio de una deuda propia. **Requiere sesión:** header \`
   @ApiConflictResponse({
     type: ErrorConflictoDto,
     description:
-      'Es el único préstamo de una deuda con abonos (`No puedes eliminar el único préstamo de una deuda con abonos`).',
+      'La deuda tiene abonos (`No puedes eliminar un préstamo de una deuda con abonos`): se eliminan primero los abonos.',
   })
   eliminar(@UsuarioActual() usuarioId: string, @Param() { deudaId, prestamoId }: IdPrestamoParamDto): Promise<void> {
     return this.deudas.eliminarPrestamo(usuarioId, deudaId, prestamoId);
+  }
+
+  @Post(':deudaId/abonos')
+  // Swagger une esta descripción con la del 409 de @Idempotente().
+  @ApiConflictResponse({
+    type: ErrorConflictoDto,
+    description:
+      'La deuda ya está saldada (`La deuda ya está saldada`, `DEUDA_SALDADA`) o el abono dejaría el saldo en −0,5 o menos (`El abono supera el saldo de la deuda`, `ABONO_EXCEDE_SALDO`). No se guarda nada.',
+  })
+  @Idempotente()
+  @ApiZonaHoraria()
+  @ApiOperation({
+    summary: 'Registrar un abono a una deuda',
+    description: `
+Registra un pago a una deuda propia (RF-37, CU-20). **Requiere sesión:** header \`Authorization: Bearer <accessToken>\`. El abono es de la **deuda**, no de un préstamo en particular.
+
+**Qué se guarda y qué efectos tiene**
+- El abono es una transacción \`EGRESO\`, \`clasificacionFlujo\` \`ABONO_DEUDA\`, \`metodoPago\` \`EFECTIVO\`, sin categoría y con el \`deudaId\`. \`abono.id\` es el id de esa transacción.
+- **Resta del balance** del mes de su \`fecha\` (\`abonosDeuda\` en \`GET /reportes/periodo\`) y de \`dineroDisponible\`, pero **no** cuenta como egreso propio ni como gasto por categoría (ADR-014).
+- Se ve en \`GET /transacciones\`, pero allí no se edita ni se elimina (\`409\`).
+- La deuda no guarda lo abonado: el saldo se calcula al consultar.
+
+**Cómo se calcula el saldo** (el mismo de \`GET /deudas\`, sin redondear)
+- \`saldo = prestado + intereses − abonado\`, con el abono nuevo incluido. Cada abono paga primero los intereses acumulados y luego el capital del préstamo más antiguo.
+- **Hoy** es el día en la zona del header opcional \`X-Zona-Horaria\` (sin él, UTC; un nombre inválido responde \`400\`) y decide hasta qué día corre el interés. Un abono con fecha futura cuenta de inmediato.
+
+**Cuándo queda saldada: tolerancia de medio peso (0,5)**
+- Sea \`s\` el saldo que deja el abono. Si \`−0,5 < s < 0,5\` la deuda queda \`saldada\` (el \`saldo\` de la respuesta no se redondea ni se ajusta el abono). Es lo que la pantalla muestra como $0 al redondear al peso.
+- Si \`s ≥ 0,5\` la deuda sigue activa.
+- Si \`s ≤ −0,5\` el abono se rechaza (\`409\` \`ABONO_EXCEDE_SALDO\`): no se guarda nada.
+- Abonar a una deuda \`saldada\`, o cuyo saldo actual ya es menor que 0,5, responde \`409\` \`DEUDA_SALDADA\`. El orden de las comprobaciones es: cuerpo (\`400\`), deuda (\`404\`), saldada (\`409\`), exceso (\`409\`).
+
+**Otras reglas**
+- **No hay edición de abonos:** uno mal registrado se elimina (\`DELETE /deudas/:deudaId/abonos/:abonoId\`) y se registra de nuevo.
+- Los campos que fija el servidor (\`tipo\`, \`clasificacionFlujo\`, \`metodoPago\`, \`categoriaId\`, \`deudaId\`, \`usuarioId\`, \`saldada\`) o cualquier otro desconocido responden \`400\`.
+- Deuda de otro usuario o inexistente: \`404\`, nunca \`403\`.
+- **No se duplica por error:** envía \`Idempotency-Key\`; con la misma clave se devuelve la respuesta de la primera vez con \`Idempotent-Replayed: true\`.
+- Dos abonos simultáneos a la misma deuda se atienden uno tras otro, así que no pasan juntos del saldo. Si falla el guardado responde \`500\` y no queda un abono a medias.
+`.trim(),
+  })
+  @ApiCreatedResponse({
+    type: AbonoRegistradoRespuestaDto,
+    description: 'Abono registrado, con la deuda y sus cifras ya actualizadas (`abonado`, `saldo`, `saldada`).',
+  })
+  @RespuestaInvalida(
+    '`monto`, `fecha` o `descripcion` inválidos (cada mensaje empieza por el nombre del campo), `deudaId` no es un id válido, `X-Zona-Horaria` no es una zona IANA válida, o un campo desconocido. `message` es un arreglo y no se guarda nada.',
+  )
+  @RespuestasComunes()
+  @ApiNotFoundResponse({
+    type: ErrorDeudaNoEncontradaDto,
+    description: 'La deuda no existe o es de otro usuario (`Deuda no encontrada`).',
+  })
+  abonar(
+    @UsuarioActual() usuarioId: string,
+    @Param() { deudaId }: IdDeudaParamDto,
+    @Body() dto: RegistrarAbonoDto,
+    @ZonaHoraria() zona: string,
+  ): Promise<AbonoRegistradoRespuestaDto> {
+    return this.deudas.registrarAbono(usuarioId, deudaId, dto, zona);
+  }
+
+  @Get(':deudaId/abonos')
+  @ApiOperation({
+    summary: 'Listar los abonos de una deuda',
+    description: `
+Devuelve el historial de abonos de una deuda propia (RF-37, RF-38, CU-20). **Requiere sesión:** header \`Authorization: Bearer <accessToken>\`. Sirve para la pantalla «Historial de abonos» y para conocer los ids que se pueden eliminar.
+
+**Reglas a tener en cuenta**
+- Orden: por \`fecha\`, del más reciente al más antiguo y, a igual fecha, el registrado último primero.
+- Solo trae los abonos de esa deuda: ni préstamos, ni abonos de otras deudas, ni egresos ordinarios. \`GET /deudas\` no los lista; solo suma su valor en \`abonado\`.
+- Cada abono trae \`id\`, \`monto\`, \`fecha\` (\`YYYY-MM-DD\`), \`descripcion\` y \`creadaEn\`.
+- Sin paginación. Una deuda sin abonos responde \`{ "items": [] }\`. Es una lectura sin efectos y no usa \`X-Zona-Horaria\`.
+- Deuda de otro usuario o inexistente: \`404\` \`Deuda no encontrada\`, nunca \`403\`.
+`.trim(),
+  })
+  @ApiOkResponse({
+    type: ListaAbonosRespuestaDto,
+    description: 'Los abonos de la deuda en `items`, del más reciente al más antiguo.',
+  })
+  @RespuestaInvalida('`deudaId` no es un id válido. `message` es un arreglo.')
+  @RespuestasComunes()
+  @ApiNotFoundResponse({
+    type: ErrorDeudaNoEncontradaDto,
+    description: 'La deuda no existe o es de otro usuario (`Deuda no encontrada`).',
+  })
+  listarAbonos(
+    @UsuarioActual() usuarioId: string,
+    @Param() { deudaId }: IdDeudaParamDto,
+  ): Promise<ListaAbonosRespuestaDto> {
+    return this.deudas.listarAbonos(usuarioId, deudaId);
+  }
+
+  @Delete(':deudaId/abonos/:abonoId')
+  @HttpCode(204)
+  @ApiZonaHoraria()
+  @ApiOperation({
+    summary: 'Eliminar un abono mal registrado',
+    description: `
+Elimina un abono propio de una deuda propia. **Requiere sesión:** header \`Authorization: Bearer <accessToken>\`. El borrado es inmediato y permanente: así se corrige un abono con monto, fecha o deuda equivocados (se elimina y se registra de nuevo; no hay edición).
+
+**Reglas a tener en cuenta**
+- Se borra la transacción del abono: \`abonado\` baja, el \`saldo\` sube y \`abonosDeuda\`, \`balance\` y \`dineroDisponible\` del mes de su \`fecha\` vuelven a su valor anterior.
+- **Reabre la deuda:** si estaba \`saldada\` y, sin ese abono, el saldo es de 0,5 o más (medio peso), pasa a \`saldada: false\`. Si el saldo sigue por debajo de 0,5, sigue saldada. \`X-Zona-Horaria\` decide el «hoy» con el que se calcula ese saldo.
+- Si ya existe otra deuda **activa** con esa persona (se creó después de saldar esta) no se puede reabrir: responde \`409\` \`DEUDA_ACTIVA_EXISTENTE\` y no se borra nada.
+- Deuda ajena o inexistente: \`404\` \`Deuda no encontrada\`. Lo que no es un abono de esa deuda (ajeno, de otra deuda, un préstamo, un egreso, ya eliminado): \`404\` \`Abono no encontrado\`.
+- Si falla el guardado responde \`500\` y el abono y la deuda quedan como estaban.
+- Los abonos no se pueden eliminar desde \`/transacciones\` (\`409\`).
+`.trim(),
+  })
+  @ApiNoContentResponse({ description: 'Abono eliminado. Sin cuerpo.' })
+  @RespuestaInvalida(
+    '`deudaId` o `abonoId` no son ids válidos, o `X-Zona-Horaria` no es una zona IANA válida. `message` es un arreglo.',
+  )
+  @RespuestasComunes()
+  @ApiNotFoundResponse({
+    type: ErrorAbonoNoEncontradoDto,
+    description:
+      'La deuda no existe o es de otro usuario (`Deuda no encontrada`), o el id no es un abono de esa deuda (`Abono no encontrado`).',
+  })
+  @ApiConflictResponse({
+    type: ErrorConflictoDto,
+    description:
+      'Reabrir la deuda no es posible porque ya hay otra deuda activa con esa persona (`Ya tienes otra deuda activa con esa persona: no se puede reabrir esta`). No se borra nada.',
+  })
+  eliminarAbono(
+    @UsuarioActual() usuarioId: string,
+    @Param() { deudaId, abonoId }: IdAbonoParamDto,
+    @ZonaHoraria() zona: string,
+  ): Promise<void> {
+    return this.deudas.eliminarAbono(usuarioId, deudaId, abonoId, zona);
   }
 }

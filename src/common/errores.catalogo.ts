@@ -20,6 +20,7 @@ export const ACCIONES = {
   PAGO_NO_ENCONTRADO: ACTUALIZA_LA_LISTA,
   DEUDA_NO_ENCONTRADA: ACTUALIZA_LA_LISTA,
   PRESTAMO_NO_ENCONTRADO: ACTUALIZA_LA_LISTA,
+  ABONO_NO_ENCONTRADO: ACTUALIZA_LA_LISTA,
   CATEGORIA_PREDETERMINADA: 'Crea una categoría propia si necesitas otra',
   CATEGORIA_DUPLICADA: 'Usa otro nombre o la categoría que ya existe',
   META_DUPLICADA: 'Edita la meta de ese mes',
@@ -30,8 +31,10 @@ export const ACCIONES = {
   TRANSACCION_DE_OTRO_MODULO: 'Gestiónalo desde la tarjeta o la deuda',
   DEUDA_INTERES_DISTINTO: 'Deja el interés en blanco para conservar el que ya tiene la deuda',
   DEUDA_REGISTRO_SIMULTANEO: 'Vuelve a intentarlo',
-  // Sin `action` hasta 6.2: aún no hay endpoint de abonos.
-  DEUDA_CON_ABONOS: undefined,
+  DEUDA_CON_ABONOS: 'Elimina primero sus abonos',
+  ABONO_EXCEDE_SALDO: 'Abona como máximo el saldo pendiente',
+  DEUDA_SALDADA: 'Esta deuda ya está saldada: no necesita más abonos',
+  DEUDA_ACTIVA_EXISTENTE: 'Ya tienes otra deuda activa con esa persona: salda o elimina primero esa deuda',
   IDEMPOTENCIA_EN_PROCESO: 'Espera un momento antes de reintentar',
   IDEMPOTENCIA_CLAVE_REUTILIZADA: undefined,
 } satisfies Record<string, string | undefined>;

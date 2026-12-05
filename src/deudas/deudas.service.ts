@@ -6,6 +6,7 @@ import { ClasificacionFlujo, MetodoPago, TipoTransaccion } from '../transaccione
 import { Transaccion, type TransaccionDocument } from '../transacciones/transaccion.schema.js';
 import { TipoInteres } from './deuda.enums.js';
 import { Deuda, type DeudaDocument, INTERCALACION_ACREEDOR } from './deuda.schema.js';
+import type { AbonoRegistradoRespuestaDto, AbonoRespuestaDto, ListaAbonosRespuestaDto } from './dto/abono-respuesta.dto.js';
 import type {
   DeudaListadaRespuestaDto,
   DeudaRespuestaDto,
@@ -13,18 +14,34 @@ import type {
   PrestamoRegistradoRespuestaDto,
   PrestamoRespuestaDto,
 } from './dto/deuda-respuesta.dto.js';
+import { DESCRIPCION_ABONO, type RegistrarAbonoDto } from './dto/registrar-abono.dto.js';
 import { DESCRIPCION_PRESTAMO, type RegistrarPrestamoDto } from './dto/registrar-prestamo.dto.js';
 import { conCodigo } from '../common/errores.catalogo.js';
 import { diaEnZona } from '../common/zona-horaria.js';
-import { calcularSaldoDeuda } from './saldo-deuda.js';
+import { calcularSaldoDeuda, type MovimientoDeDeuda } from './saldo-deuda.js';
 
 const MENSAJES = {
   deudaNoEncontrada: 'Deuda no encontrada',
   prestamoNoEncontrado: 'Préstamo no encontrado',
   otroInteres: 'Ya tienes una deuda activa con esa persona con otro interés: no indiques el interés o envía el mismo',
   registroSimultaneo: 'Ya se está registrando un préstamo de esa persona: vuelve a intentarlo',
-  unicoConAbonos: 'No puedes eliminar el único préstamo de una deuda con abonos',
+  conAbonos: 'No puedes eliminar un préstamo de una deuda con abonos',
+  abonoNoEncontrado: 'Abono no encontrado',
+  abonoExcedeSaldo: 'El abono supera el saldo de la deuda',
+  deudaSaldada: 'La deuda ya está saldada',
+  deudaActivaExistente: 'Ya tienes otra deuda activa con esa persona: no se puede reabrir esta',
 };
+
+/** Medio peso: lo que la pantalla muestra como $0 al redondear al peso (6.2.1, D1). El saldo no se redondea. */
+const TOLERANCIA_SALDO = 0.5;
+/** Saldo que se da por pagado: menos de medio peso por debajo o por encima de cero. */
+const estaPagado = (saldo: number) => saldo < TOLERANCIA_SALDO;
+const excedeElSaldo = (saldo: number) => saldo <= -TOLERANCIA_SALDO;
+
+/** La fila de una deuda se identifica por su id canónico: la ruta admite el id en mayúsculas. */
+const claveDeFila = (deudaId: string) => new Types.ObjectId(deudaId).toString();
+
+const esClaveDuplicada = (error: unknown) => (error as { code?: number })?.code === 11000;
 
 function aDeudaRespuesta(deuda: DeudaDocument): DeudaRespuestaDto {
   return {
@@ -47,20 +64,35 @@ function aPrestamoRespuesta(prestamo: TransaccionDocument): PrestamoRespuestaDto
   };
 }
 
+/** Un abono tiene las mismas propiedades que un préstamo. */
+const aAbonoRespuesta: (abono: TransaccionDocument) => AbonoRespuestaDto = aPrestamoRespuesta;
+
+/** Separa los préstamos de los abonos entre los movimientos de una deuda. */
+function separar(movimientos: TransaccionDocument[]) {
+  const deClase = (clase: ClasificacionFlujo) => movimientos.filter((m) => m.clasificacionFlujo === clase);
+  return { prestamos: deClase(ClasificacionFlujo.DINERO_RECIBIDO), abonos: deClase(ClasificacionFlujo.ABONO_DEUDA) };
+}
+
+/** Prestado, intereses, abonado y saldo de la deuda al día `hoy` con esos movimientos. */
+function cifrasDe(
+  { tipoInteres, valorInteres }: DeudaDocument,
+  prestamos: MovimientoDeDeuda[],
+  abonos: MovimientoDeDeuda[],
+  hoy: string,
+) {
+  return calcularSaldoDeuda({ tipoInteres, valorInteres, prestamos, abonos }, hoy);
+}
+
 /** La deuda con sus préstamos y sus cifras al día `hoy`, tomando de `movimientos` solo los suyos. */
 function aDeudaListada(
   deuda: DeudaDocument,
   movimientos: TransaccionDocument[],
   hoy: string,
 ): DeudaListadaRespuestaDto {
-  const propios = movimientos.filter((movimiento) => String(movimiento.deudaId) === deuda.id);
-  const deClase = (clase: ClasificacionFlujo) => propios.filter((m) => m.clasificacionFlujo === clase);
-  const prestamos = deClase(ClasificacionFlujo.DINERO_RECIBIDO);
-  const abonos = deClase(ClasificacionFlujo.ABONO_DEUDA);
-  const { tipoInteres, valorInteres } = deuda;
+  const { prestamos, abonos } = separar(movimientos.filter((movimiento) => String(movimiento.deudaId) === deuda.id));
   return {
     ...aDeudaRespuesta(deuda),
-    ...calcularSaldoDeuda({ tipoInteres, valorInteres, prestamos, abonos }, hoy),
+    ...cifrasDe(deuda, prestamos, abonos, hoy),
     prestamos: prestamos.map(aPrestamoRespuesta),
   };
 }
@@ -74,13 +106,14 @@ function exigirMismoInteres(deuda: DeudaDocument, { tipoInteres, valorInteres }:
 }
 
 /**
- * Deudas y préstamos recibidos (RF-34 a RF-36, RF-38). Un préstamo **es** una transacción de ingreso `DINERO_RECIBIDO`
+ * Deudas, préstamos recibidos y abonos (RF-34 a RF-38). Un préstamo **es** una transacción de ingreso `DINERO_RECIBIDO`
  * con `deudaId` (ADR-014): no es ingreso propio y la deuda no guarda montos. La atomicidad entre la deuda y su
  * transacción es por compensación, como en los avances: si falla la segunda escritura se deshace la primera, salvo
- * que la deuda nueva ya tenga el préstamo de otra petición.
+ * que la deuda nueva ya tenga el préstamo de otra petición. Un abono también es una transacción (`ABONO_DEUDA`) y la
+ * deuda solo guarda `saldada`: se marca al abonar y se reabre al eliminar el abono, con la misma compensación.
  * ponytail: las escrituras sobre una misma deuda van en una fila en memoria, que solo protege con un único proceso; un
- * corte entre las dos escrituras o varias instancias piden transacciones de MongoDB. Los abonos (6.2.1) deben pasar por
- * la misma fila.
+ * corte entre las dos escrituras o varias instancias piden transacciones de MongoDB. Los abonos pasan por la
+ * misma fila.
  */
 @Injectable()
 export class DeudasService {
@@ -164,26 +197,20 @@ export class DeudasService {
     return { totalAdeudado: items.reduce((total, { saldo }) => total + Math.max(saldo, 0), 0), items };
   }
 
-  /** Deshace un préstamo mal registrado. Si era el único, se va también la deuda, salvo que ya tenga abonos (409). */
+  /** Deshace un préstamo mal registrado. Si era el único, se va también la deuda. Con abonos no se elimina ninguno (409). */
   eliminarPrestamo(usuarioId: string, deudaId: string, prestamoId: string): Promise<void> {
-    // La ruta admite el id en mayúsculas: la clave de la fila es la forma canónica.
-    return this.enFila(new Types.ObjectId(deudaId).toString(), () =>
-      this.eliminarEnTurno(usuarioId, deudaId, prestamoId),
-    );
+    return this.enFila(claveDeFila(deudaId), () => this.eliminarEnTurno(usuarioId, deudaId, prestamoId));
   }
 
   private async eliminarEnTurno(usuarioId: string, deudaId: string, prestamoId: string): Promise<void> {
-    const usuario = new Types.ObjectId(usuarioId);
-    const deuda = await this.deudas.findOne({ _id: new Types.ObjectId(deudaId), usuarioId: usuario });
-    if (!deuda) throw conCodigo('DEUDA_NO_ENCONTRADA', new NotFoundException(MENSAJES.deudaNoEncontrada));
-
-    const deLaDeuda = { usuarioId: usuario, deudaId: deuda._id };
+    const deuda = await this.deudaPropia(usuarioId, deudaId);
+    const deLaDeuda = { usuarioId: deuda.usuarioId, deudaId: deuda._id };
     const prestamos = { ...deLaDeuda, clasificacionFlujo: ClasificacionFlujo.DINERO_RECIBIDO };
     const prestamo = await this.transacciones.findOne({ _id: new Types.ObjectId(prestamoId), ...prestamos });
     if (!prestamo) throw conCodigo('PRESTAMO_NO_ENCONTRADO', new NotFoundException(MENSAJES.prestamoNoEncontrado));
 
+    await this.exigirSinAbonos(deLaDeuda);
     const esElUnico = (await this.transacciones.countDocuments(prestamos)) === 1;
-    if (esElUnico) await this.exigirSinAbonos(deLaDeuda);
 
     await this.transacciones.deleteOne({ _id: prestamo._id });
     if (!esElUnico) return;
@@ -194,6 +221,130 @@ export class DeudasService {
       await this.transacciones.create(prestamo.toObject());
       throw error;
     }
+  }
+
+  /**
+   * Registra un abono a la deuda: una transacción `EGRESO` `ABONO_DEUDA`. Con el saldo de 6.1.3 (a hoy en la zona dada)
+   * rechaza abonar a una deuda ya pagada o pasarse del saldo, y marca la deuda `saldada` si el abono la deja pagada.
+   */
+  registrarAbono(
+    usuarioId: string,
+    deudaId: string,
+    dto: RegistrarAbonoDto,
+    zona: string,
+  ): Promise<AbonoRegistradoRespuestaDto> {
+    return this.enFila(claveDeFila(deudaId), () => this.abonarEnTurno(usuarioId, deudaId, dto, zona));
+  }
+
+  private async abonarEnTurno(
+    usuarioId: string,
+    deudaId: string,
+    dto: RegistrarAbonoDto,
+    zona: string,
+  ): Promise<AbonoRegistradoRespuestaDto> {
+    const deuda = await this.deudaPropia(usuarioId, deudaId);
+    const { prestamos, abonos } = separar(await this.movimientosDe(deuda));
+    const hoy = diaEnZona(new Date(), zona);
+    if (deuda.saldada || estaPagado(cifrasDe(deuda, prestamos, abonos, hoy).saldo))
+      throw conCodigo('DEUDA_SALDADA', new ConflictException(MENSAJES.deudaSaldada));
+
+    const cifras = cifrasDe(deuda, prestamos, [...abonos, { monto: dto.monto, fecha: aFecha(dto.fecha) }], hoy);
+    if (excedeElSaldo(cifras.saldo))
+      throw conCodigo('ABONO_EXCEDE_SALDO', new ConflictException(MENSAJES.abonoExcedeSaldo));
+
+    const abono = await this.transacciones.create({
+      usuarioId: deuda.usuarioId,
+      tipo: TipoTransaccion.EGRESO,
+      monto: dto.monto,
+      fecha: aFecha(dto.fecha),
+      metodoPago: MetodoPago.EFECTIVO,
+      descripcion: dto.descripcion ?? DESCRIPCION_ABONO,
+      clasificacionFlujo: ClasificacionFlujo.ABONO_DEUDA,
+      deudaId: deuda._id,
+    });
+    const saldada = estaPagado(cifras.saldo);
+    if (saldada) await this.marcarSaldada(deuda, abono);
+    return { abono: aAbonoRespuesta(abono), deuda: { ...aDeudaRespuesta(deuda), saldada, ...cifras } };
+  }
+
+  /** Marca la deuda saldada; si falla, deshace el abono para que el estado y la respuesta coincidan. */
+  private async marcarSaldada(deuda: DeudaDocument, abono: TransaccionDocument): Promise<void> {
+    try {
+      await this.deudas.updateOne({ _id: deuda._id }, { saldada: true });
+    } catch (error) {
+      await this.transacciones.deleteOne({ _id: abono._id });
+      throw error;
+    }
+  }
+
+  /** Los abonos de una deuda propia, del más reciente al más antiguo. */
+  async listarAbonos(usuarioId: string, deudaId: string): Promise<ListaAbonosRespuestaDto> {
+    const deuda = await this.deudaPropia(usuarioId, deudaId);
+    const abonos = await this.transacciones
+      .find({ usuarioId: deuda.usuarioId, deudaId: deuda._id, clasificacionFlujo: ClasificacionFlujo.ABONO_DEUDA })
+      .sort({ fecha: -1, createdAt: -1, _id: -1 });
+    return { items: abonos.map(aAbonoRespuesta) };
+  }
+
+  /** Deshace un abono mal registrado. Si había saldado la deuda y el saldo vuelve a ser de medio peso o más, la reabre. */
+  eliminarAbono(usuarioId: string, deudaId: string, abonoId: string, zona: string): Promise<void> {
+    return this.enFila(claveDeFila(deudaId), () => this.eliminarAbonoEnTurno(usuarioId, deudaId, abonoId, zona));
+  }
+
+  private async eliminarAbonoEnTurno(usuarioId: string, deudaId: string, abonoId: string, zona: string): Promise<void> {
+    const deuda = await this.deudaPropia(usuarioId, deudaId);
+    const abono = await this.transacciones.findOne({
+      _id: new Types.ObjectId(abonoId),
+      usuarioId: deuda.usuarioId,
+      deudaId: deuda._id,
+      clasificacionFlujo: ClasificacionFlujo.ABONO_DEUDA,
+    });
+    if (!abono) throw conCodigo('ABONO_NO_ENCONTRADO', new NotFoundException(MENSAJES.abonoNoEncontrado));
+
+    const reabre = deuda.saldada && !estaPagado(await this.saldoSinAbono(deuda, abono, zona));
+    // La deuda se reabre primero: si ya hay otra activa con esa persona, el índice único lo impide y no se borra nada.
+    if (reabre) await this.reabrir(deuda);
+    try {
+      await this.transacciones.deleteOne({ _id: abono._id });
+    } catch (error) {
+      if (reabre) await this.deudas.updateOne({ _id: deuda._id }, { saldada: true });
+      throw error;
+    }
+  }
+
+  private async saldoSinAbono(deuda: DeudaDocument, abono: TransaccionDocument, zona: string): Promise<number> {
+    const { prestamos, abonos } = separar(await this.movimientosDe(deuda));
+    const restantes = abonos.filter(({ id }) => id !== abono.id);
+    return cifrasDe(deuda, prestamos, restantes, diaEnZona(new Date(), zona)).saldo;
+  }
+
+  private async reabrir(deuda: DeudaDocument): Promise<void> {
+    try {
+      await this.deudas.updateOne({ _id: deuda._id }, { saldada: false });
+    } catch (error) {
+      if (esClaveDuplicada(error))
+        throw conCodigo('DEUDA_ACTIVA_EXISTENTE', new ConflictException(MENSAJES.deudaActivaExistente));
+      throw error;
+    }
+  }
+
+  /** La deuda si es del usuario; si no existe o es de otro, 404 sin distinguirlo. */
+  private async deudaPropia(usuarioId: string, deudaId: string): Promise<DeudaDocument> {
+    const deuda = await this.deudas.findOne({
+      _id: new Types.ObjectId(deudaId),
+      usuarioId: new Types.ObjectId(usuarioId),
+    });
+    if (!deuda) throw conCodigo('DEUDA_NO_ENCONTRADA', new NotFoundException(MENSAJES.deudaNoEncontrada));
+    return deuda;
+  }
+
+  /** Los préstamos y los abonos de la deuda. */
+  private async movimientosDe(deuda: DeudaDocument): Promise<TransaccionDocument[]> {
+    return await this.transacciones.find({
+      usuarioId: deuda.usuarioId,
+      deudaId: deuda._id,
+      clasificacionFlujo: { $in: [ClasificacionFlujo.DINERO_RECIBIDO, ClasificacionFlujo.ABONO_DEUDA] },
+    });
   }
 
   /** Ejecuta la tarea cuando terminen las anteriores de esa deuda (fallen o no) y libera la fila al vaciarse. */
@@ -210,7 +361,7 @@ export class DeudasService {
 
   private async exigirSinAbonos(deLaDeuda: { usuarioId: Types.ObjectId; deudaId: Types.ObjectId }): Promise<void> {
     const abono = await this.transacciones.exists({ ...deLaDeuda, clasificacionFlujo: ClasificacionFlujo.ABONO_DEUDA });
-    if (abono) throw conCodigo('DEUDA_CON_ABONOS', new ConflictException(MENSAJES.unicoConAbonos));
+    if (abono) throw conCodigo('DEUDA_CON_ABONOS', new ConflictException(MENSAJES.conAbonos));
   }
 
   /** El índice único de la deuda activa frena las carreras: su error de clave duplicada (11000) es un 409. */
@@ -218,7 +369,7 @@ export class DeudasService {
     try {
       return await this.deudas.create({ usuarioId, acreedor, tipoInteres, valorInteres });
     } catch (error) {
-      if ((error as { code?: number })?.code === 11000)
+      if (esClaveDuplicada(error))
         throw conCodigo('DEUDA_REGISTRO_SIMULTANEO', new ConflictException(MENSAJES.registroSimultaneo));
       throw error;
     }

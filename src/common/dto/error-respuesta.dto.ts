@@ -178,6 +178,26 @@ export class ErrorPrestamoNoEncontradoDto extends errorBase(404, 'PRESTAMO_NO_EN
   message: string;
 }
 
+export class ErrorDeudaNoEncontradaDto extends errorBase(404, 'DEUDA_NO_ENCONTRADA') {
+  @ApiProperty({
+    type: String,
+    example: 'Deuda no encontrada',
+    description:
+      'La deuda no existe o es de otro usuario: no se distingue a propósito, para no revelar qué ids existen.',
+  })
+  message: string;
+}
+
+export class ErrorAbonoNoEncontradoDto extends errorBase(404, 'ABONO_NO_ENCONTRADO') {
+  @ApiProperty({
+    type: String,
+    example: 'Abono no encontrado',
+    description:
+      'La transacción no existe, es de otro usuario, es de otra deuda o no es un abono (un préstamo, un egreso ordinario). Si la deuda de la ruta no existe o es de otro usuario, el mensaje es `Deuda no encontrada`.',
+  })
+  message: string;
+}
+
 export class ErrorRecursoNoEncontradoDto extends errorBase(404, 'CATEGORIA_NO_ENCONTRADA') {
   @ApiProperty({
     type: String,
