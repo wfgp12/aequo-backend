@@ -67,7 +67,11 @@ export const MENSAJES = {
   prestamoNoEncontrado: 'Préstamo no encontrado',
   otroInteres: 'Ya tienes una deuda activa con esa persona con otro interés: no indiques el interés o envía el mismo',
   registroSimultaneo: 'Ya se está registrando un préstamo de esa persona: vuelve a intentarlo',
-  unicoConAbonos: 'No puedes eliminar el único préstamo de una deuda con abonos',
+  prestamoConAbonos: 'No puedes eliminar un préstamo de una deuda con abonos',
+  abonoNoEncontrado: 'Abono no encontrado',
+  abonoExcedeSaldo: 'El abono supera el saldo de la deuda',
+  deudaSaldada: 'La deuda ya está saldada',
+  deudaActivaExistente: 'Ya tienes otra deuda activa con esa persona: no se puede reabrir esta',
 };
 
 export const error404 = (message: string) => ({ statusCode: 404, message, error: 'Not Found' });
@@ -83,6 +87,16 @@ export const CLAVES_DE_UNA_DEUDA_LISTADA = [
   'saldo',
 ].sort();
 export const CLAVES_DE_UN_PRESTAMO = ['creadaEn', 'descripcion', 'fecha', 'id', 'monto'];
+/** Un abono tiene las mismas propiedades que un préstamo. */
+export const CLAVES_DE_UN_ABONO = CLAVES_DE_UN_PRESTAMO;
+/** La deuda de la respuesta de un abono: las de siempre más las cifras, sin `prestamos`. */
+export const CLAVES_DE_UNA_DEUDA_CON_CIFRAS = [
+  ...CLAVES_DE_UNA_DEUDA,
+  'abonado',
+  'intereses',
+  'prestado',
+  'saldo',
+].sort();
 
 /** Fecha de calendario `YYYY-MM-DD` como se guarda: medianoche UTC. */
 export const dia = (texto: string) => new Date(`${texto}T00:00:00.000Z`);
@@ -92,6 +106,8 @@ export interface Opciones {
   token?: string | null;
   /** Valor del header `Idempotency-Key`. */
   clave?: string;
+  /** Valor del header `X-Zona-Horaria`. */
+  zona?: string;
 }
 
 export interface EntornoDeudas {
@@ -111,6 +127,19 @@ export interface EntornoDeudas {
   listar(opciones?: Opciones): request.Test;
   /** `DELETE /deudas/:deudaId/prestamos/:prestamoId`. */
   eliminar(deudaId: string, prestamoId: string, opciones?: Opciones): request.Test;
+  /** `{ monto: 100000, fecha: '2026-11-15' }`; un valor `undefined` quita el campo. */
+  abonoBase(cambios?: Record<string, unknown>): Record<string, unknown>;
+  /** `POST /deudas/:deudaId/abonos`. */
+  abonar(deudaId: string, cuerpo: unknown, opciones?: Opciones): request.Test;
+  /** `GET /deudas/:deudaId/abonos`. */
+  listarAbonos(deudaId: string, opciones?: Opciones): request.Test;
+  /** `DELETE /deudas/:deudaId/abonos/:abonoId`. */
+  eliminarAbono(deudaId: string, abonoId: string, opciones?: Opciones): request.Test;
+  /**
+   * Fija el reloj (solo `Date`) y emite de nuevo las sesiones de A y B para que sean coherentes con él. Sin llamarlo,
+   * «hoy» es el real.
+   */
+  fijarHoy(instante: string): void;
   /** `GET /reportes/periodo?<consulta>`. */
   periodo(consulta: string): request.Test;
   /** `GET /reportes/categorias?<consulta>`. */
@@ -126,8 +155,8 @@ export interface EntornoDeudas {
   sembrarTransaccion(datos?: Doc, usuarioId?: string): Promise<string>;
   /** Inserta un préstamo como lo guardaría el POST ($500.000 del 2026-11-10) y devuelve el id de su transacción. */
   sembrarPrestamo(deudaId: string, datos?: Doc, usuarioId?: string): Promise<string>;
-  /** Inserta un abono de $100.000 a la deuda y devuelve su id. */
-  sembrarAbono(deudaId: string, usuarioId?: string): Promise<string>;
+  /** Inserta un abono a la deuda (por defecto de $100.000 del 2026-11-03) y devuelve su id. */
+  sembrarAbono(deudaId: string, usuarioId?: string, datos?: Doc): Promise<string>;
   /** Inserta una meta de ahorro del usuario A. */
   sembrarMeta(datos: Doc): Promise<void>;
   /** Copia de deudas y transacciones sin marcas de tiempo, para comprobar que «no se guarda nada». */
@@ -193,11 +222,12 @@ export function usarEntornoDeudas(): EntornoDeudas {
       metodo: 'get' | 'post' | 'patch' | 'delete',
       ruta: string,
       cuerpo?: unknown,
-      { token: quien, clave }: Opciones = {},
+      { token: quien, clave, zona }: Opciones = {},
     ) => {
       let peticion = request(app.getHttpServer())[metodo](ruta);
       if (quien !== null) peticion = peticion.set('Authorization', `Bearer ${quien ?? entorno.token}`);
       if (clave !== undefined) peticion = peticion.set('Idempotency-Key', clave);
+      if (zona !== undefined) peticion = peticion.set('X-Zona-Horaria', zona);
       return cuerpo === undefined ? peticion : peticion.send(cuerpo as object);
     };
 
@@ -240,6 +270,19 @@ export function usarEntornoDeudas(): EntornoDeudas {
       listar: (opciones?: Opciones) => enviar('get', '/deudas', undefined, opciones),
       eliminar: (deudaId: string, prestamoId: string, opciones?: Opciones) =>
         enviar('delete', `/deudas/${deudaId}/prestamos/${prestamoId}`, undefined, opciones),
+      abonoBase: (cambios: Record<string, unknown> = {}) => ({ monto: 100000, fecha: '2026-11-15', ...cambios }),
+      abonar: (deudaId: string, cuerpo: unknown, opciones?: Opciones) =>
+        enviar('post', `/deudas/${deudaId}/abonos`, cuerpo, opciones),
+      listarAbonos: (deudaId: string, opciones?: Opciones) =>
+        enviar('get', `/deudas/${deudaId}/abonos`, undefined, opciones),
+      eliminarAbono: (deudaId: string, abonoId: string, opciones?: Opciones) =>
+        enviar('delete', `/deudas/${deudaId}/abonos/${abonoId}`, undefined, opciones),
+      fijarHoy: (instante: string) => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(instante));
+        entorno.token = tokens.generar(USUARIO_ID);
+        entorno.tokenOtro = tokens.generar(OTRO_USUARIO_ID);
+      },
       periodo: (consulta: string) => enviar('get', `/reportes/periodo?${consulta}`),
       categoriasReporte: (consulta: string) => enviar('get', `/reportes/categorias?${consulta}`),
       progreso: (consulta: string) => enviar('get', `/ahorro/progreso?${consulta}`),
@@ -269,9 +312,9 @@ export function usarEntornoDeudas(): EntornoDeudas {
           },
           usuarioId,
         ),
-      sembrarAbono: (deudaId: string, usuarioId = USUARIO_ID) =>
+      sembrarAbono: (deudaId: string, usuarioId = USUARIO_ID, datos: Doc = {}) =>
         sembrarTransaccion(
-          { monto: 100000, clasificacionFlujo: 'ABONO_DEUDA', deudaId: new ObjectId(deudaId) },
+          { monto: 100000, clasificacionFlujo: 'ABONO_DEUDA', deudaId: new ObjectId(deudaId), ...datos },
           usuarioId,
         ),
       sembrarMeta: async (datos: Doc) => {
@@ -283,6 +326,7 @@ export function usarEntornoDeudas(): EntornoDeudas {
 
   afterEach(async () => {
     await entorno.app?.close();
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
   });

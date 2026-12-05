@@ -39,6 +39,10 @@ const CATALOGO = [
   'DEUDA_INTERES_DISTINTO',
   'DEUDA_REGISTRO_SIMULTANEO',
   'DEUDA_CON_ABONOS',
+  'ABONO_NO_ENCONTRADO',
+  'ABONO_EXCEDE_SALDO',
+  'DEUDA_SALDADA',
+  'DEUDA_ACTIVA_EXISTENTE',
   'IDEMPOTENCIA_EN_PROCESO',
   'IDEMPOTENCIA_CLAVE_REUTILIZADA',
 ];
@@ -128,12 +132,14 @@ describe('Swagger de las respuestas de error', () => {
       )
       .sort();
     expect(conZona).toEqual([
+      'DELETE /deudas/{deudaId}/abonos/{abonoId}',
       'GET /ahorro/progreso',
       'GET /ahorro/recomendaciones',
       'GET /deudas',
       'GET /reportes/categorias',
       'GET /reportes/periodo',
       'GET /tarjetas/{tarjetaId}/proyeccion',
+      'POST /deudas/{deudaId}/abonos',
       'POST /tarjetas/{tarjetaId}/avances',
       'POST /tarjetas/{tarjetaId}/compras',
       'POST /tarjetas/{tarjetaId}/pagos',
@@ -141,8 +147,13 @@ describe('Swagger de las respuestas de error', () => {
 
     const convenciones = (documento.info.description ?? '').split('## Convenciones')[1] ?? '';
     const zona = convenciones.split(/\n(?=- )/).find((punto) => punto.includes('Zona horaria')) ?? '';
-    // Basta el último tramo de cada ruta: la descripción puede abreviar (`…/avances`).
-    const sinNombrar = conZona.filter((endpoint) => !zona.includes(endpoint.slice(endpoint.lastIndexOf('/'))));
+    // Basta el último tramo de cada ruta que no sea un parámetro: la descripción puede abreviar (`…/avances`, `…/abonos`).
+    const ultimoTramo = (endpoint: string) =>
+      `/${endpoint
+        .split('/')
+        .filter((tramo) => !tramo.startsWith('{'))
+        .pop()}`;
+    const sinNombrar = conZona.filter((endpoint) => !zona.includes(ultimoTramo(endpoint)));
 
     expect(sinNombrar).toEqual([]);
     for (const dato of [/mes actual/, /fecha/, /interés/, /UTC/, /400/]) expect(zona).toMatch(dato);

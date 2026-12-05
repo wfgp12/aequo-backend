@@ -301,6 +301,24 @@ describe('Formato de las respuestas de error (integración)', () => {
           );
         },
       },
+      {
+        code: 'ABONO_NO_ENCONTRADO',
+        status: 404,
+        action: ACTUALIZA,
+        preparar: async () => {
+          const propia = await e.sembrarDeuda();
+          await e.sembrarPrestamo(propia);
+          const ajena = await e.sembrarDeuda({ usuarioId: AJENO });
+          await e.sembrarPrestamo(ajena, { usuarioId: AJENO });
+          const deOtro = await e.sembrarTransaccion({
+            usuarioId: AJENO,
+            categoriaId: null,
+            clasificacionFlujo: 'ABONO_DEUDA',
+            deudaId: ajena,
+          });
+          return ajenoEInexistente('delete', (id) => `/deudas/${propia}/abonos/${id}`, deOtro, 'Abono no encontrado');
+        },
+      },
     ];
 
     const reglas: Fila[] = [
@@ -439,14 +457,73 @@ describe('Formato de las respuestas de error (integración)', () => {
       {
         code: 'DEUDA_CON_ABONOS',
         status: 409,
+        action: 'Elimina primero sus abonos',
         preparar: async () => {
           const deuda = await e.sembrarDeuda();
           const id = await e.sembrarPrestamo(deuda);
+          const otro = await e.sembrarPrestamo(deuda, { monto: 200000 });
           await e.sembrarTransaccion({ categoriaId: null, clasificacionFlujo: 'ABONO_DEUDA', deudaId: deuda });
+          const mensaje = 'No puedes eliminar un préstamo de una deuda con abonos';
+          return [
+            [peticion('delete', `/deudas/${deuda}/prestamos/${id}`), mensaje],
+            [peticion('delete', `/deudas/${deuda}/prestamos/${otro}`), mensaje],
+          ];
+        },
+      },
+      {
+        code: 'ABONO_EXCEDE_SALDO',
+        status: 409,
+        action: 'Abona como máximo el saldo pendiente',
+        preparar: async () => {
+          const deuda = await e.sembrarDeuda();
+          await e.sembrarPrestamo(deuda);
           return [
             [
-              peticion('delete', `/deudas/${deuda}/prestamos/${id}`),
-              'No puedes eliminar el único préstamo de una deuda con abonos',
+              peticion('post', `/deudas/${deuda}/abonos`, { monto: 600000, fecha: '2026-11-15' }),
+              'El abono supera el saldo de la deuda',
+            ],
+          ];
+        },
+      },
+      {
+        code: 'DEUDA_SALDADA',
+        status: 409,
+        action: 'Esta deuda ya está saldada: no necesita más abonos',
+        preparar: async () => {
+          const deuda = await e.sembrarDeuda({ saldada: true });
+          await e.sembrarPrestamo(deuda);
+          await e.sembrarTransaccion({
+            monto: 500000,
+            categoriaId: null,
+            clasificacionFlujo: 'ABONO_DEUDA',
+            deudaId: deuda,
+          });
+          return [
+            [
+              peticion('post', `/deudas/${deuda}/abonos`, { monto: 100, fecha: '2026-11-15' }),
+              'La deuda ya está saldada',
+            ],
+          ];
+        },
+      },
+      {
+        code: 'DEUDA_ACTIVA_EXISTENTE',
+        status: 409,
+        action: 'Ya tienes otra deuda activa con esa persona: salda o elimina primero esa deuda',
+        preparar: async () => {
+          const saldada = await e.sembrarDeuda({ saldada: true });
+          await e.sembrarPrestamo(saldada);
+          const abono = await e.sembrarTransaccion({
+            monto: 500000,
+            categoriaId: null,
+            clasificacionFlujo: 'ABONO_DEUDA',
+            deudaId: saldada,
+          });
+          await e.sembrarPrestamo(await e.sembrarDeuda({ acreedor: 'juan pérez' }));
+          return [
+            [
+              peticion('delete', `/deudas/${saldada}/abonos/${abono}`),
+              'Ya tienes otra deuda activa con esa persona: no se puede reabrir esta',
             ],
           ];
         },

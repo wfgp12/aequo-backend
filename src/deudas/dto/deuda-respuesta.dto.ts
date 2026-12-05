@@ -30,7 +30,8 @@ export class DeudaRespuestaDto {
   @ApiProperty({
     type: Boolean,
     example: false,
-    description: 'Si la deuda ya está pagada. Una saldada no recibe préstamos nuevos.',
+    description:
+      'Si la deuda ya está pagada: un abono la marca saldada cuando deja el saldo en menos de medio peso (0,5) en valor absoluto. Una saldada no recibe préstamos ni abonos nuevos; eliminar el abono que la saldó la reabre.',
   })
   saldada: boolean;
 
@@ -84,7 +85,8 @@ export class PrestamoRegistradoRespuestaDto {
   prestamo: PrestamoRespuestaDto;
 }
 
-export class DeudaListadaRespuestaDto extends DeudaRespuestaDto {
+/** La deuda con sus cifras al día de hoy, sin la lista de préstamos (la respuesta de un abono). */
+export class DeudaConCifrasRespuestaDto extends DeudaRespuestaDto {
   @ApiProperty({ type: Number, example: 1500000, description: 'Suma de los préstamos de la deuda, en pesos.' })
   prestado: number;
 
@@ -106,7 +108,9 @@ export class DeudaListadaRespuestaDto extends DeudaRespuestaDto {
       '`prestado + intereses − abonado`, en pesos y sin redondear (se redondea al peso solo al mostrar). Negativo significa que se abonó de más: es saldo a favor del usuario.',
   })
   saldo: number;
+}
 
+export class DeudaListadaRespuestaDto extends DeudaConCifrasRespuestaDto {
   @ApiProperty({
     type: [PrestamoRespuestaDto],
     description: 'Los préstamos de la deuda, del más reciente al más antiguo.',

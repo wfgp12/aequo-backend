@@ -1,6 +1,6 @@
 # Criterios de aceptación — 6. Deudas
 
-Estado: 6.1.1 Aprobado (2026-11-26) · 6.1.2 Aprobado (2026-11-27) · 6.1.3 Aprobado (2026-11-28)
+Estado: 6.1.1 Aprobado (2026-11-26) · 6.1.2 Aprobado (2026-11-27) · 6.1.3 Aprobado (2026-11-28) · 6.2.1 Aprobado (2026-12-04)
 
 ## Paquete 6.1.1 — Modelar entidad Deuda (RF-34, RF-36)
 
@@ -941,3 +941,430 @@ Datos: usuario A sin deudas. **Primero:** `{ "acreedor": "Juan Pérez", "monto":
 ### Índice de criterios de la corrección
 
 - **RF-34:** CA-RF34-36 a CA-RF34-38. Total: 3 criterios.
+
+---
+
+## Paquete 6.2.1 — Registro de abonos a deudas (RF-37, RF-38)
+
+Estado: **Aprobado** por el desarrollador el 2026-12-04, con la opción recomendada en D1 a D12 (incluidos los cambios a CA-RF34-29, CA-ERR-04, CA-ERR-11 y CA-ERR-12).
+
+### Alcance
+
+Entregable de la EDT: «Endpoint de abonos». Criterio de CU-20: «El abono reduce el saldo y afecta el balance del mes, sin aparecer como consumo por categoría».
+
+Entra: registrar un abono a una deuda propia (egreso `ABONO_DEUDA` con `deudaId`), marcar la deuda `saldada` cuando el abono deja el saldo en cero (CU-20 3a), listar los abonos de una deuda (Figma «Historial de abonos»), deshacer un abono mal registrado y los errores nuevos con su `code` y `action`.
+
+No entra: el cálculo de intereses y saldo (ya está en 6.1.3: se reutiliza `calcularSaldoDeuda`, sin reglas nuevas), editar un abono (no hay `PATCH`; se elimina y se registra de nuevo, como los préstamos y los pagos de tarjeta), abonar a un préstamo suelto dentro de la deuda (el abono es de la **deuda**: CU-20 dice «el usuario abre una deuda»; RF-37 habla de «un préstamo» en el sentido de la deuda con esa persona), el método `DeudasService.calcularSaldo` de `CLAUDE.md` (nadie lo necesita todavía) y pantallas.
+
+### Fuentes
+
+- RF-37: «registrar abonos a un préstamo como egresos asociados a él». RF-38: ver por deuda lo prestado, intereses, lo abonado y el saldo, y el total adeudado.
+- CU-20 (valor y fecha; el sistema recalcula el saldo; 3a: si queda en cero, se marca saldada) y su postcondición. CU-21.
+- ADR-014: el abono es una transacción `EGRESO` con `clasificacionFlujo` `ABONO_DEUDA` y `deudaId`; cuenta en el balance del mes (resta) y se excluye del gasto por categoría; la deuda no guarda lo abonado. El reporte del periodo ya lo separa en `abonosDeuda` (no es `egresos` propio).
+- 6.1.3: D5 a D8 (el abono paga primero los intereses y luego el capital del préstamo más antiguo; el interés de un mes se cobra sobre el capital pendiente), D9 (saldo negativo si se abonó de más, «aunque 6.2.1 rechace abonar de más»), D10 («hoy» según `X-Zona-Horaria`; todo lo registrado cuenta, aunque su fecha sea futura) y la «Nota para 6.2.1» (los saldos no se redondean: hay que fijar desde qué saldo se considera saldada).
+- 6.1.2: D2 (no hay edición, solo borrar y registrar de nuevo; «6.2.1 debe decidir qué pasa si al borrar un préstamo lo abonado supera lo prestado»), D3 (`metodoPago` fijado por el servidor en `EFECTIVO`), D6 (una deuda saldada no recibe préstamos), D8 (`fecha` obligatoria), índice único parcial `{ usuarioId, acreedor }` con `saldada: false` (CA-RF34-10).
+- Convenciones del repo: `@Idempotente()`, errores con `code` y `action` (`conCodigo`; `contratos/errores.md`), 404 sin distinguir datos ajenos, contrato estricto (campo desconocido → `400`), las escrituras sobre una deuda pasan por la fila por deuda de `DeudasService`, Swagger detallado (`CLAUDE.md` §7).
+
+### Ambigüedades del RF y lo que se supone
+
+- RF-37 no dice si el abono puede superar el saldo, ni desde qué saldo se marca `saldada` (CU-20 3a dice «en cero» y el saldo no se redondea), ni si se pueden borrar abonos. Son D1, D2, D4 y D5.
+- RF-37 no pide método de pago, pero `transacciones.metodoPago` es obligatorio (D3).
+- CU-20 pide «valor y fecha»; los demás campos (`descripcion`) son una decisión de forma, igual que en los préstamos.
+- «Egresos asociados a él»: se interpreta como egreso `ABONO_DEUDA` con el `deudaId` de la deuda, sin vínculo con un préstamo en particular.
+- No hay RF para listar abonos; lo pide el front (Figma «Historial de abonos») y RF-38 («lo abonado») lo respalda (D11).
+
+### Decisiones aprobadas (D1 a D12)
+
+Cada una trae la opción recomendada y las alternativas. **Las cifras del cálculo del interés no están contrastadas con la hoja de cálculo del promotor** (ver D8); lo mismo vale para todo el paquete 6.1.3.
+
+> **D1 — Desde qué saldo se considera saldada la deuda (y cuánto se puede pasar un abono).** Los saldos no se redondean (T7 da 348.332,985) y un abono tiene como mucho 2 decimales, así que el saldo casi nunca llega a 0 exacto y quien paga «la cifra que ve en pantalla» deja centavos.
+> - (a) Exacto: saldada solo si el saldo es ≤ 0. Pagar el valor mostrado (348.333) dejaría la deuda abierta con 0,015 pendientes y pagar 348.332,99 la dejaría en −0,005; la deuda se volvería casi imposible de saldar.
+> - (b) **Recomendada:** tolerancia de **medio peso**, lo que la pantalla muestra como $0 al redondear al peso. Tras el abono, el saldo restante `s`: si `−0,5 < s < 0,5`, la deuda queda saldada (aunque `saldo` siga siendo 0,495 en la respuesta: no se redondea ni se ajusta el abono); si `s ≥ 0,5`, sigue activa; si `s ≤ −0,5`, el abono se rechaza (D2). Es la misma tolerancia para saldar y para pasarse. Fronteras de las pruebas, con el saldo de T7 (348.332,985): abono 348.332,48 → 0,505 (activa); 348.332,49 → 0,495 (saldada); 348.333,48 → −0,495 (saldada, aceptado); 348.333,49 → −0,505 (rechazado).
+> - (c) Tolerancia de un centavo: no cubre el redondeo al peso y obliga a digitar decimales.
+
+> **D2 — ¿Puede un abono superar el saldo? ¿Y abonar a una deuda ya saldada?**
+> - (a) **Recomendada:** no. Si el abono dejaría el saldo en `−0,5` o menos: `409` con código nuevo `ABONO_EXCEDE_SALDO` (action: «Abona como máximo el saldo pendiente»). Si la deuda ya está saldada (`saldada` `true`) o su saldo actual es menor que 0,5: `409` con código nuevo `DEUDA_SALDADA` (action: «Esta deuda ya está saldada: no necesita más abonos»). El orden es: validar el cuerpo (`400`), la deuda (`404`), saldada (`409`), exceso (`409`). 6.1.3 ya partió de que «6.2.1 rechace abonar de más»; el saldo negativo queda como situación defensiva (D9 de 6.1.3), no como camino normal.
+> - (b) Permitirlo: saldo negativo («a favor»), `saldada` `true`. Cero código de rechazo, pero un dedo de más en el teclado se guarda en silencio y el abono sobrante falsea el balance.
+> - (c) Recortar el abono al saldo: el balance no coincide con lo que el usuario digitó. Descartada.
+
+> **D3 — `metodoPago` del abono.** Es obligatorio en `transacciones` y RF-37 no lo pide.
+> - (a) **Recomendada:** el servidor guarda `EFECTIVO` y no se acepta en el cuerpo (`400`), igual que en los préstamos (D3 de 6.1.2). Ningún total depende de él.
+> - (b) Opcional en el cuerpo (`EFECTIVO`, `DEBITO`, `TRANSFERENCIA`), por defecto `TRANSFERENCIA` como los pagos de tarjeta. Se puede agregar después sin romper a nadie.
+> - (c) Obligatorio en el cuerpo: un campo más para personas sin conocimientos contables.
+
+> **D4 — ¿Se pueden eliminar abonos, y qué pasa con `saldada`?** Ningún RF lo pide; el front dijo «si aplica». Sin esto, un abono con monto, fecha o deuda equivocados falsea el balance y el saldo para siempre.
+> - (a) **Recomendada:** sí, `DELETE /deudas/:deudaId/abonos/:abonoId` (`204`). El saldo sube de nuevo. Si la deuda estaba `saldada` y tras borrar el saldo es `≥ 0,5`, **se reabre** (`saldada` `false`). Si al reabrirla ya existe otra deuda activa del mismo acreedor (se creó después de saldar esta, 6.1.2 D6), el índice único lo impide: `409` con código nuevo `DEUDA_ACTIVA_EXISTENTE` (action: «Ya tienes otra deuda activa con esa persona: salda o elimina primero esa deuda») y no se borra nada. Resuelve lo que 6.1.1 dejó para 6.2.1.
+> - (b) Sí, pero una deuda saldada es historial inmutable: borrar un abono de una saldada responde `409 DEUDA_SALDADA`. Evita el caso del índice; no deja corregir el abono que la saldó (por ejemplo, registrado en la deuda equivocada).
+> - (c) No se eliminan: nadie lo pide y el balance quedaría con errores sin arreglo.
+
+> **D5 — ¿Se puede eliminar un préstamo de una deuda con abonos?** Hoy (6.1.2) solo se bloquea el **único** préstamo de una deuda con abonos; borrar otro puede dejar lo abonado por encima de lo prestado (saldo negativo, D9 de 6.1.3) o dejar una deuda activa con saldo 0 que ya no admite abonos (D2).
+> - (a) **Recomendada:** bloquear **cualquier** préstamo de una deuda con abonos (`409 DEUDA_CON_ABONOS`): primero se eliminan los abonos (D4). Así nunca se llega a saldos negativos desde la API y `saldada` solo cambia al abonar o al borrar un abono. Cuesta un paso más al corregir un préstamo de una deuda con abonos. Cambia el texto de un criterio aprobado: CA-RF34-29 y la fila de `DEUDA_CON_ABONOS` en CA-ERR-04 (el mensaje deja de decir «el único préstamo»; ver CA-RF34-39).
+> - (b) Dejar 6.1.2 como está y recalcular `saldada` al borrar un préstamo que no es el único: más lógica y casos (saldo negativo, reapertura) para evitar un paso en un caso raro.
+
+> **D6 — `action` de `DEUDA_CON_ABONOS` y de los códigos nuevos.**
+> - (a) **Recomendada:** `DEUDA_CON_ABONOS`: «Elimina primero sus abonos» (como `TARJETA_CON_PAGOS`: «Elimina primero sus pagos»); cambia CA-ERR-04 (D2 de 8.3.8 la dejó sin `action` «hasta 6.2»). Los códigos nuevos con `conCodigo` y su `action`: `ABONO_NO_ENCONTRADO` (404; «Actualiza la lista: puede que ya se haya eliminado»), `ABONO_EXCEDE_SALDO` (409), `DEUDA_SALDADA` (409), `DEUDA_ACTIVA_EXISTENTE` (409), con los textos de D2 y D4. Se agregan al catálogo, a `contratos/errores.md` y a la descripción de `swagger.ts`.
+> - (b) Dejar `DEUDA_CON_ABONOS` sin `action`: el front muestra solo `message`.
+
+> **D7 — Datos de otro usuario y ids que no corresponden.**
+> - (a) **Recomendada:** como en préstamos: deuda ajena o inexistente → `404` `DEUDA_NO_ENCONTRADA` («Deuda no encontrada»), nunca `403`; en el `DELETE`, un id que no sea un abono de esa deuda (abono de otra deuda o de otro usuario, un préstamo, un egreso ordinario, ya eliminado) → `404` `ABONO_NO_ENCONTRADO` («Abono no encontrado»); ids mal formados → `400`.
+> - (b) Un solo código `404`: pierde la diferencia que el front usa para recargar la lista correcta.
+
+> **D8 — Regla de cálculo con interés.** (a) **Recomendada:** ninguna regla nueva. El saldo que se usa para saldar y para rechazar excesos es el de `calcularSaldoDeuda` de 6.1.3 (D5 a D8: el abono paga primero intereses y luego el capital del préstamo más antiguo; mes cumplido sobre el capital pendiente; el interés del día en que se cumple el mes se suma antes del abono; todo lo registrado cuenta, aunque su fecha sea futura), con «hoy» según `X-Zona-Horaria`. Los criterios reutilizan los casos A1, A2 y T7 de 6.1.3 de punta a punta. **Esas cifras siguen sin contrastarse con la hoja de cálculo del promotor** (el artículo 1653 del Código Civil colombiano citado en D7 de 6.1.3 tampoco está en `../docs`): si la hoja da otro valor, cambia 6.1.3 y no este paquete. (b) Esperar a contrastar la hoja antes de aprobar este paquete.
+
+> **D9 — Rutas y forma de la respuesta.**
+> - (a) **Recomendada:** abonos **anidados** en su deuda, como los pagos de tarjeta: `POST /deudas/:deudaId/abonos` (`@Idempotente()`, `201`), `GET /deudas/:deudaId/abonos` (`200`), `DELETE /deudas/:deudaId/abonos/:abonoId` (`204`). Cuerpo del `POST`: `{ monto, fecha, descripcion? }` (`monto` y no `valor`, como los préstamos). Respuesta del `POST`: `{ abono, deuda }`, donde `deuda` trae lo mismo que un elemento de `GET /deudas` sin `prestamos` (con `saldada`, `abonado`, `saldo` ya actualizados), para que la pantalla muestre el saldo nuevo sin otra llamada. `POST` y `DELETE` aceptan `X-Zona-Horaria` (deciden el «hoy» del saldo y de `saldada`).
+> - (b) `POST /deudas/abonos` con `deudaId` en el cuerpo, como `POST /deudas/prestamos` con `acreedor`: el id en el cuerpo se puede falsificar y el listado queda sin ruta natural.
+> - (c) Respuesta del `POST` solo con `abono`: el front debe pedir `GET /deudas` para ver el saldo.
+
+> **D10 — `fecha` del abono.**
+> - (a) **Recomendada:** obligatoria (`YYYY-MM-DD`, día real; pasada o futura), como los préstamos (D8 de 6.1.2) y como CU-20 («valor y fecha»). No se valida contra la fecha de los préstamos: un abono anterior al primer préstamo se acepta y el cálculo de 6.1.3 ya lo trata (reduce un préstamo posterior desde su fecha). Una fecha futura cuenta en lo abonado (D10 de 6.1.3).
+> - (b) Opcional, por defecto hoy según `X-Zona-Horaria`, como los pagos de tarjeta. El front lo puede pedir por comodidad; se agrega después sin romper a nadie.
+> - (c) No permitir fechas anteriores al primer préstamo ni futuras: un `400` más, sin fuente en los RF.
+
+> **D11 — Dónde se listan los abonos.**
+> - (a) **Recomendada:** endpoint propio `GET /deudas/:deudaId/abonos`, `{ "items": [ … ] }` con `id`, `monto`, `fecha`, `descripcion` y `creadaEn`, del más reciente al más antiguo (por `fecha`, luego creación). `GET /deudas` no cambia (6.1.3 dijo «los abonos no se listan»), así no crece con cada abono.
+> - (b) Un arreglo `abonos` dentro de cada deuda de `GET /deudas`: una sola llamada para el front, pero la lista de deudas carga todos los abonos de todas las deudas.
+
+> **D12 — Si falla la segunda escritura.** Registrar el abono son dos escrituras cuando lo salda (la transacción y `saldada`); borrarlo, dos cuando reabre la deuda.
+> - (a) **Recomendada:** compensación, como los préstamos: si falla la segunda, se deshace la primera y se responde `500`, de modo que el estado y la respuesta coinciden y la clave de idempotencia se libera para reintentar. Límite conocido: un corte del proceso entre las dos deja el estado a medias (transacciones de MongoDB serían otro paquete).
+> - (b) Dar el abono por registrado y responder `201` con `saldada` desactualizada: lo hace el pago de tarjeta con `comparacion: null`, pero aquí el dato incompleto es el estado de la deuda, que el cálculo no corrige.
+
+### Contrato propuesto (con D9 (a))
+
+Todas las rutas requieren sesión (JWT).
+
+| Acción | Ruta | Éxito | Errores |
+|---|---|---|---|
+| Registrar abono | `POST /deudas/:deudaId/abonos` (`@Idempotente()`, `X-Zona-Horaria` opcional) | `201` | 400, 401, 404, 409, 422, 500 |
+| Listar abonos | `GET /deudas/:deudaId/abonos` | `200` | 400, 401, 404, 500 |
+| Eliminar abono | `DELETE /deudas/:deudaId/abonos/:abonoId` (`X-Zona-Horaria` opcional) | `204` | 400, 401, 404, 409, 500 |
+
+Cuerpo de `POST`:
+
+| Campo | Obligatorio | Reglas |
+|---|---|---|
+| `monto` | sí | número mayor que 0, máximo 2 decimales, hasta 999999999999 |
+| `fecha` | sí (D10) | `YYYY-MM-DD`, día real; pasada o futura |
+| `descripcion` | no | texto recortado, 1 a 200; sin ella «Abono a deuda» |
+
+Respuesta `201`:
+
+```json
+{
+  "abono": { "id": "…", "monto": 100000, "fecha": "2026-11-15", "descripcion": "Abono a deuda", "creadaEn": "2026-11-27T15:00:00.000Z" },
+  "deuda": {
+    "id": "…", "acreedor": "Juan Pérez", "tipoInteres": "SIN_INTERES", "valorInteres": 0, "saldada": false, "creadaEn": "…",
+    "prestado": 500000, "intereses": 0, "abonado": 100000, "saldo": 400000
+  }
+}
+```
+
+`abono.id` es el id de su transacción. Respuesta `200` del listado: `{ "items": [ { "id", "monto", "fecha", "descripcion", "creadaEn" } ] }`; sin abonos, `{ "items": [] }`.
+
+Errores nuevos (con `code` y `action`, D6): `404` `ABONO_NO_ENCONTRADO` «Abono no encontrado»; `409` `ABONO_EXCEDE_SALDO`, `DEUDA_SALDADA`, `DEUDA_ACTIVA_EXISTENTE`. `DEUDA_CON_ABONOS` gana `action`. Los mensajes `400` son un arreglo y empiezan por el nombre del campo.
+
+Textos exactos (fijados al escribir las pruebas; los criterios no los daban): `ABONO_NO_ENCONTRADO` «Abono no encontrado»; `ABONO_EXCEDE_SALDO` «El abono supera el saldo de la deuda»; `DEUDA_SALDADA` «La deuda ya está saldada»; `DEUDA_ACTIVA_EXISTENTE` «Ya tienes otra deuda activa con esa persona: no se puede reabrir esta»; `DEUDA_CON_ABONOS` «No puedes eliminar un préstamo de una deuda con abonos» (antes «…el único préstamo…»). Las `action` son las de D2, D4 y D6.
+
+### Escenario base
+
+Usuario A con sesión. **Deuda base:** «Juan Pérez», `SIN_INTERES`, con un préstamo de $500.000 del 2026-11-10 (registrado por `POST /deudas/prestamos`). **Abono base:** `{ "monto": 100000, "fecha": "2026-11-15" }`. «Hoy» es el 2026-11-27 (reloj fijo, sin `X-Zona-Horaria`, es decir UTC). El saldo base es 500.000. «No se guarda nada» significa ni transacciones nuevas ni cambios en las existentes ni en la deuda (incluido `saldada`).
+
+---
+
+## RF-37 — Registrar abonos a una deuda
+
+### CA-RF37-01 — Un abono válido se registra y devuelve el saldo nuevo
+
+- **Dado** el escenario base
+- **Cuando** A envía el abono base a `POST /deudas/<deuda>/abonos`
+- **Entonces** responde `201` con exactamente las propiedades `abono` y `deuda` del contrato: `abono` con `monto` 100000, `fecha` `2026-11-15`, `descripcion` «Abono a deuda»; `deuda` con la misma `id`, «Juan Pérez», `saldada` `false`, `prestado` 500000, `intereses` 0, `abonado` 100000 y `saldo` 400000
+
+> Decisiones D3, D9 y D10.
+
+### CA-RF37-02 — El abono se guarda como egreso `ABONO_DEUDA` asociado a la deuda
+
+- **Dado** el abono base registrado
+- **Cuando** se lee la colección de transacciones
+- **Entonces** además del préstamo hay exactamente una transacción de abono, de A, con `tipo` `EGRESO`, `clasificacionFlujo` `ABONO_DEUDA`, `monto` 100000, `fecha` 2026-11-15T00:00:00.000Z, `metodoPago` `EFECTIVO`, `categoriaId` `null`, `tarjetaId` `null`, `deudaId` el de la deuda y su `_id` es `abono.id`
+
+> Decisión D3.
+
+### CA-RF37-03 — Afecta el balance del mes sin ser egreso propio ni gasto por categoría
+
+- **Dado** en noviembre de 2026 un ingreso ordinario de $3.000.000 y un egreso ordinario de $500.000, y la deuda base
+- **Cuando** A registra el abono base y consulta `GET /reportes/periodo?mes=2026-11` y `GET /reportes/categorias?mes=2026-11` antes y después
+- **Entonces** `abonosDeuda` pasa de 0 a 100.000, `balance` de 2.500.000 a 2.400.000 y `dineroDisponible` baja también 100.000; `ingresos`, `egresos` y `dineroRecibido` no cambian; el reporte por categoría no cambia (ni `total` ni categorías)
+
+> Fuente: ADR-014 y CU-20 (postcondición). CA-RF20-05 ya lo exige de abonos sembrados en la base; este lo comprueba con un abono registrado por la API.
+
+### CA-RF37-04 — Con interés, el saldo sale del cálculo de 6.1.3
+
+- **Dado** una deuda de A con `TASA` `0,02` y un préstamo de $1.000.000 del 2026-01-10 (casos A1 y A2)
+- **Cuando** A registra un abono de 520000 con fecha `2026-02-10` y «hoy» es 2026-03-10; y luego, con «hoy» 2026-08-10, consulta `GET /deudas`
+- **Entonces** la `deuda` del `201` trae `prestado` 1000000, `intereses` 30000, `abonado` 520000 y `saldo` 510000 con `saldada` `false`; y el 10 de agosto `GET /deudas` trae `intereses` 80000 y `saldo` 560000 (se comparan con `toBeCloseTo(valor, 6)`)
+
+> Decisión D8 (cifras de 6.1.3, sin contrastar con la hoja del promotor).
+
+### CA-RF37-05 — Varios abonos reducen el saldo hasta saldarla
+
+- **Dado** el escenario base (saldo 500.000)
+- **Cuando** A registra abonos de 100000, 150000 y 250000, en ese orden
+- **Entonces** los saldos de las respuestas son 400000, 250000 y 0; `saldada` es `false` en los dos primeros y `true` en el tercero; `GET /deudas` trae `abonado` 500000, `saldo` 0 y `totalAdeudado` 0
+
+> Decisión D1.
+
+### CA-RF37-06 — Un abono que deja el saldo en cero marca la deuda como saldada (CU-20 3a)
+
+- **Dado** el escenario base
+- **Cuando** A registra un abono de 500000
+- **Entonces** responde `201` con `saldo` 0 y `deuda.saldada` `true`; la deuda guardada tiene `saldada` `true`
+
+### CA-RF37-07 — Tolerancia de medio peso al saldar (el saldo no se redondea)
+
+- **Dado** una deuda de A con `TASA` `0,015` y un préstamo de 333333 del 2026-01-15, «hoy» 2026-04-15 (caso T7: saldo 348.332,985)
+- **Cuando** A registra, cada vez sobre esa misma deuda en su estado inicial, un abono de 348332,48; otro de 348332,49; otro de 348333,48; y otro de 348333,49
+- **Entonces** el primero responde `201` con `saldada` `false` y `saldo` 0,505; el segundo `201` con `saldada` `true` y `saldo` 0,495; el tercero `201` con `saldada` `true` y `saldo` −0,495; el cuarto `409` con código `ABONO_EXCEDE_SALDO` y no se guarda nada (el `saldo` no se redondea; se compara con `toBeCloseTo(valor, 6)`)
+
+> Decisión D1.
+
+### CA-RF37-08 — Un abono no puede superar el saldo
+
+- **Dado** el escenario base (saldo 500.000)
+- **Cuando** A registra un abono de 500001 y uno de 600000
+- **Entonces** ambos responden `409` con `code` `ABONO_EXCEDE_SALDO` y `action` «Abona como máximo el saldo pendiente»; no se guarda nada y la deuda sigue activa; un abono de 500000 sí responde `201`
+
+> Decisión D2.
+
+### CA-RF37-09 — Una deuda saldada no recibe abonos
+
+- **Dado** una deuda de A con `saldada` `true` (la del CA-RF37-06 o guardada así en la base)
+- **Cuando** A registra un abono de 100 o de 0,01
+- **Entonces** responde `409` con `code` `DEUDA_SALDADA` y `action` «Esta deuda ya está saldada: no necesita más abonos»; no se guarda nada
+
+> Decisión D2.
+
+### CA-RF37-10 — Límites del monto
+
+- **Dado** el escenario base, y aparte una deuda con un préstamo de 999999999999
+- **Cuando** `monto` es 0,01, 123,45 o 500000; en la segunda deuda 999999999999; y aparte falta, es `null`, 0, −1, 10,001, 1000000000000 o el texto `"100000"`
+- **Entonces** los primeros responden `201` y conservan el valor exacto; los demás `400` con `code` `VALIDACION` y un mensaje que empieza por `monto`, y no se guarda nada
+
+### CA-RF37-11 — Fecha del abono
+
+- **Dado** el escenario base
+- **Cuando** `fecha` es `2026-11-10`, `2026-11-30` (futura) o `2020-01-31` (anterior al préstamo); y aparte falta, es `null`, `2026-02-30`, `15-11-2026` o `2026-11-15T15:00:00Z`
+- **Entonces** las tres primeras responden `201` y se guardan a medianoche UTC de ese día; las demás `400` con un mensaje que empieza por `fecha` y no se guarda nada. Con la futura, el abono cuenta en `abonado` y `saldo` de inmediato (D10 de 6.1.3)
+
+> Decisión D10.
+
+### CA-RF37-12 — Descripción opcional
+
+- **Dado** el escenario base
+- **Cuando** `descripcion` es «  Cuota de noviembre  » o de 200 caracteres; y aparte `null`, vacía, solo espacios, un número o de 201
+- **Entonces** las dos primeras responden `201` (la primera se guarda «Cuota de noviembre»); las demás `400` con un mensaje que empieza por `descripcion` y no se guarda nada
+
+### CA-RF37-13 — Lo que fija el servidor no se envía, y sin sesión no hay abono
+
+- **Dado** el abono base
+- **Cuando** se le agrega `metodoPago`, `tipo`, `clasificacionFlujo`, `categoriaId`, `deudaId`, `usuarioId`, `saldada` o un campo desconocido; y aparte se envía sin sesión o con una inválida
+- **Entonces** cada campo de más responde `400` y la falta de sesión `401`; no se guarda nada
+
+> Decisión D3.
+
+### CA-RF37-14 — Solo se abona a las deudas propias
+
+- **Dado** una deuda de B con su préstamo, y la deuda base de A
+- **Cuando** A envía el abono base a la deuda de B, a un id de deuda que no existe, y a `abc`
+- **Entonces** los dos primeros responden `404` con `code` `DEUDA_NO_ENCONTRADA` y mensaje «Deuda no encontrada» (no `403`); `abc` responde `400`; no se guarda nada y la deuda de B no cambia (ni su `saldada` ni sus cifras)
+
+> Decisión D7.
+
+### CA-RF37-15 — «Hoy» es el día del cliente
+
+- **Dado** una deuda de A con `TASA` `0,02` y un préstamo de 1000000 del 2026-01-10, y el instante 2026-02-10T03:00:00Z
+- **Cuando** A registra un abono de 1020000 con fecha `2026-02-10`, sin header y con `X-Zona-Horaria: America/Bogota` (cada vez sobre la deuda en su estado inicial); y con `Zona/Invalida`
+- **Entonces** sin header «hoy» es el 10 de febrero: `201` con `intereses` 20000, `saldo` 0 y `saldada` `true`; en Bogotá «hoy» es el 9: el interés es 0 y el abono pasaría del saldo, así que responde `409` `ABONO_EXCEDE_SALDO`; la zona inválida responde `400` con `code` `VALIDACION` y no guarda nada
+
+> Decisiones D8 y D9.
+
+### CA-RF37-16 — El registro no se duplica (idempotencia)
+
+- **Dado** el abono base enviado con una `Idempotency-Key`
+- **Cuando** se repite con la misma clave y cuerpo; con la misma clave y otro monto; y, con `IDEMPOTENCIA_OBLIGATORIA=true`, sin header
+- **Entonces** la repetición devuelve la misma respuesta con `Idempotent-Replayed: true` y sigue habiendo un solo abono (el saldo es 400.000); otro cuerpo → `422`; sin header → `400`
+
+### CA-RF37-17 — Si falla el guardado no se cambia nada
+
+- **Dado** que guardar la transacción del abono falla
+- **Cuando** A registra el abono base
+- **Entonces** responde `500` (con `code` `ERROR_INTERNO`) y la deuda y sus transacciones siguen como estaban
+
+### CA-RF37-18 — Si falla marcar la deuda como saldada, el abono no se queda
+
+- **Dado** el escenario base y que actualizar la deuda (marcarla `saldada`) falla
+- **Cuando** A registra un abono de 500000
+- **Entonces** responde `500`, no queda el abono (la transacción se deshace) y la deuda sigue con `saldada` `false` y su saldo de 500.000
+
+> Decisión D12.
+
+### CA-RF37-19 — Dos abonos a la vez no pasan juntos del saldo
+
+- **Dado** el escenario base (saldo 500.000)
+- **Cuando** A envía a la vez dos abonos de 300000 (con claves de idempotencia distintas)
+- **Entonces** uno responde `201` y el otro `409` `ABONO_EXCEDE_SALDO`, en cualquier orden de llegada; queda un solo abono y el saldo es 200.000
+
+> Decisión D2 y la fila por deuda de `DeudasService`.
+
+### CA-RF37-20 — Un abono y la eliminación del único préstamo, a la vez
+
+- **Dado** una deuda de A con un solo préstamo y sin abonos
+- **Cuando** a la vez se registra un abono y se elimina ese préstamo (en cualquier orden de llegada)
+- **Entonces** o bien el abono responde `201` y la eliminación `409` `DEUDA_CON_ABONOS` (quedan deuda, préstamo y abono), o bien la eliminación responde `204` y el abono `404` `DEUDA_NO_ENCONTRADA` (no queda nada); nunca queda un abono sin deuda
+
+### CA-RF37-21 — El abono no se toca desde `/transacciones`
+
+- **Dado** el abono base registrado
+- **Cuando** A lista `GET /transacciones` y luego intenta `PATCH` y `DELETE` sobre `/transacciones/<abono.id>`
+- **Entonces** el listado lo trae con `clasificacionFlujo` `ABONO_DEUDA` y `tipo` `EGRESO`; ambos responden `409` con `code` `TRANSACCION_DE_OTRO_MODULO` y nada cambia
+
+### CA-RF37-22 — Eliminar un abono
+
+- **Dado** la deuda base con el abono base registrado
+- **Cuando** A llama `DELETE /deudas/:deudaId/abonos/:abonoId`, y repite la petición
+- **Entonces** la primera responde `204` y no queda la transacción del abono; `GET /deudas` vuelve a `abonado` 0 y `saldo` 500000, y el `abonosDeuda` y el `balance` de noviembre vuelven a su valor anterior; la repetición responde `404` con `code` `ABONO_NO_ENCONTRADO`
+
+> Decisión D4.
+
+### CA-RF37-23 — Eliminar el abono que saldó la deuda la reabre
+
+- **Dado** una deuda saldada por un abono de 500000 (CA-RF37-06), y otra deuda con dos abonos que la dejan saldada (uno de 499999,99 y otro de 0,01)
+- **Cuando** A elimina el abono de 500000 de la primera, y el de 0,01 de la segunda
+- **Entonces** la primera responde `204`, queda `saldada` `false` y con `saldo` 500000; la segunda responde `204` y **sigue** `saldada` `true` (su saldo restante, 0,01, es menor que 0,5)
+
+> Decisiones D1 y D4.
+
+### CA-RF37-24 — No se reabre una deuda si ya hay otra activa con esa persona
+
+- **Dado** una deuda saldada de A con «Juan Pérez» (con su abono) y, después, otra deuda activa de A con «juan pérez» (6.1.2 D6)
+- **Cuando** A elimina el abono de la saldada
+- **Entonces** responde `409` con `code` `DEUDA_ACTIVA_EXISTENTE` y `action` «Ya tienes otra deuda activa con esa persona: salda o elimina primero esa deuda»; el abono sigue y la saldada sigue `saldada`
+
+> Decisión D4.
+
+### CA-RF37-25 — Eliminar: datos ajenos, inexistentes o inválidos
+
+- **Dado** una deuda de A con un préstamo y un abono, otra deuda de A con préstamo y abono, un egreso ordinario de A y una deuda de B con su préstamo y su abono
+- **Cuando** A intenta eliminar: el abono de B en la deuda de B; el abono de B bajo una deuda de A; en una deuda inexistente; bajo la primera deuda el abono de la segunda; el id de un préstamo; el id del egreso ordinario; con ids `abc`; y se intenta sin sesión
+- **Entonces** deuda ajena o inexistente → `404` `DEUDA_NO_ENCONTRADA`; lo que no es un abono de esa deuda → `404` `ABONO_NO_ENCONTRADO` «Abono no encontrado»; ids inválidos → `400`; sin sesión → `401`. No se borra nada
+
+> Decisión D7.
+
+### CA-RF37-26 — Si falla reabrir la deuda, el abono no se pierde
+
+- **Dado** una deuda saldada por su abono y que actualizar la deuda (reabrirla) falla
+- **Cuando** A elimina ese abono
+- **Entonces** responde `500` y el abono y la deuda (`saldada` `true`) siguen como estaban
+
+> Decisión D12.
+
+### CA-RF37-27 — Los endpoints quedan documentados
+
+- **Dado** la documentación Swagger
+- **Cuando** se genera y la revisa `src/common/swagger.spec.ts`
+- **Entonces** los tres endpoints cumplen las reglas de la sección 7 de `CLAUDE.md`: etiqueta `deudas`, resumen, descripción detallada (cómo se calcula el saldo, la tolerancia de saldada, los efectos en el balance y que no hay edición), respuestas de éxito y de error (incluidos `404` y `409` con los códigos nuevos), ejemplos en cada campo, header `Idempotency-Key` en el `POST` y `X-Zona-Horaria` en el `POST` y el `DELETE`
+
+### CA-RF37-28 — Los códigos nuevos y la `action` de `DEUDA_CON_ABONOS`
+
+- **Dado** el catálogo de errores
+- **Cuando** se provoca cada uno de estos errores
+- **Entonces** la respuesta trae `code` y `action` así: `ABONO_NO_ENCONTRADO` (404; «Actualiza la lista: puede que ya se haya eliminado»), `ABONO_EXCEDE_SALDO` (409), `DEUDA_SALDADA` (409), `DEUDA_ACTIVA_EXISTENTE` (409) con los textos de D2 y D4, y `DEUDA_CON_ABONOS` con «Elimina primero sus abonos»; la descripción general de Swagger los menciona
+
+> Decisión D6. Cambia CA-ERR-04 (la fila de `DEUDA_CON_ABONOS` ya no es «—» y el catálogo gana cuatro filas), CA-ERR-11 y CA-ERR-12.
+
+### CA-RF34-39 — No se elimina un préstamo de una deuda con abonos
+
+- **Dado** una deuda de A con dos préstamos ($500.000 y $200.000) y un abono de $100.000
+- **Cuando** A elimina uno cualquiera de los dos préstamos
+- **Entonces** responde `409` con `code` `DEUDA_CON_ABONOS` y `action` «Elimina primero sus abonos»; no se borra nada; tras eliminar el abono, el mismo borrado responde `204`
+
+> Decisiones D5 y D6. **Cambia** CA-RF34-29 (el mensaje deja de decir «el único préstamo»; hoy: «No puedes eliminar el único préstamo de una deuda con abonos») y el texto de la fila `DEUDA_CON_ABONOS` en CA-ERR-04. Si el desarrollador elige D5 (b), este criterio se quita.
+
+---
+
+## RF-38 — Ver lo abonado de cada deuda
+
+### CA-RF38-09 — Listar los abonos de una deuda
+
+- **Dado** una deuda de A con abonos de 100000 (15-nov), 50000 (20-nov) y 30000 (20-nov, registrado después del anterior); otra deuda de A con su abono; una deuda de B con su abono
+- **Cuando** A consulta `GET /deudas/<deuda>/abonos`
+- **Entonces** responde `200` con exactamente la propiedad `items`, con los tres abonos de esa deuda en este orden: el de 30000, el de 50000 y el de 100000 (fecha más reciente primero y, a igual fecha, el registrado último primero); cada uno con exactamente `id`, `monto`, `fecha` (`YYYY-MM-DD`), `descripcion` y `creadaEn`; sin préstamos, sin abonos de otras deudas ni de B
+
+> Decisión D11.
+
+### CA-RF38-10 — Sin abonos, deuda ajena o inválida y sin sesión
+
+- **Dado** una deuda de A sin abonos y una deuda de B
+- **Cuando** A consulta `GET /deudas/<deuda>/abonos`, la de B, una inexistente, `abc`, y se consulta sin sesión
+- **Entonces** la primera responde `200` con `{ "items": [] }`; la de B y la inexistente `404` `DEUDA_NO_ENCONTRADA`; `abc` `400`; sin sesión `401`
+
+> Decisiones D7 y D11.
+
+### CA-RF38-11 — `GET /deudas` refleja los abonos registrados
+
+- **Dado** las tres deudas de CA-RF38-04, consultadas el 10 de abril de 2026
+- **Cuando** A registra un abono de 550000 a «Pedro» (saldo 550.000) y consulta `GET /deudas`
+- **Entonces** «Pedro» tiene `abonado` 700000, `saldo` 0 y `saldada` `true`; `totalAdeudado` pasa de 2.120.000 a 1.570.000 (queda solo Ana); las deudas de Ana y Zoe no cambian
+
+> Decisiones D1 y D2. Cifras de CA-RF38-04 (sin contrastar con la hoja del promotor).
+
+---
+
+## Índice de criterios del paquete 6.2.1
+
+- **RF-37:** CA-RF37-01 a CA-RF37-28.
+- **RF-34:** CA-RF34-39 (depende de D5).
+- **RF-38:** CA-RF38-09 a CA-RF38-11.
+- **Total:** 32 criterios.
+- **Criterios aprobados que cambian si se aprueban las recomendaciones:** CA-RF34-29 y CA-ERR-04 (D5, D6); CA-ERR-11 y CA-ERR-12 (códigos nuevos).
+
+---
+
+## Refuerzo del 6.2.1
+
+> Agregado en refuerzo (Stryker de `deudas.service.ts`). **Pendiente de aprobación** del desarrollador. No cambian criterios aprobados: precisan lo que D1, D2 y CA-RF38-09 ya decían.
+
+### CA-RF37-29 — Fronteras exactas de la tolerancia de medio peso
+
+- **Dado** la deuda base (sin interés, préstamo de 500000, saldo 500.000)
+- **Cuando** A registra un abono de 499999,5 (queda exactamente 0,5) y, sobre la deuda en su estado inicial, otro de 500000,5 (quedaría exactamente −0,5)
+- **Entonces** el primero responde `201` con `saldo` 0,5 y la deuda **sigue activa** (`saldada` `false`); el segundo responde `409` `ABONO_EXCEDE_SALDO` y no se guarda nada
+
+> Decisión D1: `s ≥ 0,5` sigue activa; `s ≤ −0,5` se rechaza.
+
+### CA-RF37-30 — «Ya saldada» por el estado guardado o por el saldo
+
+- **Dado** una deuda con `saldada` `true` pero con saldo pendiente de 500.000 (guardada así en la base), y otra con `saldada` `false` pero saldo 0 (préstamo y abono de 500000 guardados así)
+- **Cuando** A registra un abono de 100 a cada una
+- **Entonces** ambas responden `409` `DEUDA_SALDADA` y no se guarda nada
+
+> Decisión D2: «si la deuda ya está saldada (`saldada` `true`) o su saldo actual es menor que 0,5».
+
+### CA-RF37-31 — Las escrituras de `saldada` solo tocan la deuda del abono
+
+- **Dado** dos deudas de A y el abono de la segunda
+- **Cuando** un abono salda la segunda; y, aparte, se elimina el abono que había saldado la segunda y la reabre; y, aparte, falla el borrado de ese abono después de reabrirla
+- **Entonces** la primera deuda conserva su `saldada` en los tres casos; en el último la segunda vuelve a quedar `saldada` `true`, el abono sigue y responde `500`; si en cambio la deuda no estaba saldada y el borrado falla, responde `500` y la deuda no cambia
+
+> Decisión D12 (compensación).
+
+### CA-RF38-12 — Orden de los empates en los listados
+
+- **Dado** tres abonos (y, aparte, tres préstamos) de la misma fecha de una deuda: dos con la misma hora de registro y uno registrado antes pero con hora posterior a los otros
+- **Cuando** A consulta `GET /deudas/<deuda>/abonos` y `GET /deudas` (`prestamos`)
+- **Entonces** salen por hora de registro más reciente primero y, a igual hora, el de id mayor primero
+
+> Decisiones D11 y 6.1.2 D7 (CA-RF38-09).
+
+### Índice del refuerzo
+
+- **RF-37:** CA-RF37-29 a CA-RF37-31. **RF-38:** CA-RF38-12. Total: 4 criterios.
