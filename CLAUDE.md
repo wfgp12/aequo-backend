@@ -104,6 +104,7 @@ Las pruebas son la especificación. Cada repositorio lo coordina **una sola sesi
 | **Arquitecto** (`arquitecto-back`) | Sesión principal | Documentación, configuración de agentes (`.claude/`), `../coordinacion/` | Código de producción, `*.spec.ts`, `test/`, `criterios/` |
 | **`tester`** (`.claude/agents/tester.md`) | Subagente, en su worktree `../aequo-backend-tester` | `criterios/`, `src/**/*.spec.ts`, `test/` | Código de producción; nada fuera de su worktree |
 | **`implementador`** (`.claude/agents/implementador.md`) | Subagente | Código de producción (`src/`) | `*.spec.ts`, `test/`, `criterios/` |
+| **`revisor`** (`.claude/agents/revisor.md`) | Subagente de solo lectura (modelo económico) | Nada: devuelve un reporte de hallazgos | Todo (no escribe, no corrige, no aprueba) |
 
 **El tester trabaja aparte, en su propio worktree** (`../aequo-backend-tester`), para que escriba las pruebas solo a partir de los criterios de aceptación y nunca vea ni se contagie de la implementación (ver "El worktree del tester" más abajo). El arquitecto y el implementador trabajan en esta carpeta, en la rama que abre el arquitecto. Los subagentes no hacen commits y entregan su resultado como reporte final al arquitecto. Un hook (`.claude/hooks/guardia-pruebas.mjs`) bloquea a cada agente fuera de su carril (solo el subagente `tester` puede escribir pruebas y criterios, y solo desde su worktree; nadie más escribe allí), y el CI rechaza los commits que lo salten.
 
@@ -114,6 +115,12 @@ Flujo por paquete de la EDT:
 3. **Implementación**: el arquitecto trae esa rama a esta carpeta (el worktree del tester vuelve a `develop`) y lanza al `implementador`, que escribe el código hasta que pasen, sin cambiar lo que esperan. Si una prueba parece incorrecta, se detiene y se lo explica al arquitecto; no la rodea. El arquitecto decide (y, si hay que corregir la prueba, se la pasa al `tester` con aprobación del desarrollador).
 4. **Verificación**: el arquitecto corre la suite completa, el lint, el build y Stryker sobre los archivos cambiados, revisa el diff y propone el commit `feat:` / `fix:` / `refactor:`. Después el CI corre Sonar, cobertura y Stryker.
 5. **Refuerzo**: si Stryker deja mutantes sobrevivientes o falta cobertura, el reporte va al `tester` (nunca al implementador), que agrega las pruebas en un commit `test:` aparte. Para eso el arquitecto libera la rama en esta carpeta y la abre en el worktree del tester.
+
+**Revisión del `revisor` (prueba desde 2026-12-04, paquete 6.2.1).** El `revisor` no coordina ni decide; el arquitecto sigue siendo el único con el desarrollador. Se usa por riesgo: a fondo en lógica financiera (cuotas, saldos, abonos, presupuesto, indicadores) y ligero o ninguno en CRUD simple. Dos compuertas:
+- **A, antes de mostrar al desarrollador los criterios (paso 1) y las pruebas en rojo (paso 2):** el arquitecto lanza al `revisor`, valora su reporte y se lo pasa al `tester`, que corrige lo que acepte y **puede responder con una contrapropuesta**.
+- **B, antes del commit `feat:`/`fix:` (paso 4):** el `revisor` lee el diff contra los criterios; los hallazgos van al `implementador`, que corrige o contrapropone. Lo que implique cambiar una prueba o un criterio pasa por el `tester` y el desarrollador, como siempre.
+- **Desacuerdos:** si `tester`, `implementador`, `revisor` o el arquitecto no coinciden, **no gana ninguno**: el arquitecto presenta al desarrollador la decisión con cada postura y su recomendación, y el desarrollador resuelve. Lo que el `revisor` marca `[DISCUTIBLE]` va a esa lista de decisiones (D1..Dn).
+- El `revisor` no sustituye a Graphify ni a `/code-review` del PR: los complementa antes de llegar a él. El arquitecto resume sus hallazgos al desarrollador en un par de líneas, sin pegar el reporte completo.
 
 Aplica a todo el backend, CRUD incluido; la profundidad la marca el riesgo. En la lógica financiera (cuotas, proyección de tarjetas, saldos de deudas, pendiente por pagar, presupuesto frente a real, aportes e indicadores) los criterios usan los valores de la hoja de cálculo del promotor (ej.: $1.254.700 a 12 cuotas con E.A. 29,21% → cuota de $119.802,13).
 
