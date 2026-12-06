@@ -1447,7 +1447,7 @@ El de 6.2.1: usuario A con sesión, «hoy» es el 2026-11-27 (UTC, sin `X-Zona-H
 
   | Préstamo | Abono | Saldo que quedaría | Hoy |
   |---|---|---|---|
-  | 0,20 | 0,70 | −0,50 | falla (hoy se acepta) |
+  | 1,51 | 2,01 | −0,50 | falla (hoy se acepta) |
   | 26.982,33 con `MONTO_FIJO` de 655,52 | 27.638,35 | −0,50 | falla (hoy se acepta) |
   | 999.999.999,70 | 80.015.430,24 y 31.147.764,80 (ya registrados), luego 888.836.805,16 | −0,50 | falla (hoy se acepta; límite de D1) |
   | 0,50 | 1,00 | −0,50 | ya pasa |
@@ -1457,7 +1457,7 @@ El de 6.2.1: usuario A con sesión, «hoy» es el 2026-11-27 (UTC, sin `X-Zona-H
 - **Cuando** A envía ese abono (en la tercera fila, los dos primeros abonos se registran antes y son aceptados)
 - **Entonces** responde `409` con `code` `ABONO_EXCEDE_SALDO` y la `action` de CA-RF37-08; no se guarda nada y la deuda sigue activa con su saldo anterior
 
-> Decisión D1.
+> Decisión D1. Todas las filas parten de un saldo previo de 0,50 o más (si fuera menor, la deuda ya estaría saldada y la respuesta sería `DEUDA_SALDADA`, CA-RF37-35). Corregido tras la revisión: la fila de préstamo 0,20 y abono 0,70 se cambió por la de 1,51 y 2,01.
 
 ### CA-RF37-34 — A cada lado de la frontera, con centavos
 

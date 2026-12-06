@@ -92,7 +92,7 @@ describe('Abonos: la frontera de medio peso con centavos (integración)', () => 
 
   describe('CA-RF37-33 un abono que dejaría el saldo en −0,50 se rechaza', () => {
     it.each<[string, number, Doc, number[]]>([
-      ['falla hoy: préstamo 0,20, abono 0,70', 0.2, {}, [0.7]],
+      ['falla hoy: préstamo 1,51, abono 2,01', 1.51, {}, [2.01]],
       [
         'falla hoy: préstamo 26.982,33 con monto fijo 655,52, abono 27.638,35',
         26982.33,
