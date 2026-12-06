@@ -1368,3 +1368,186 @@ Usuario A con sesión. **Deuda base:** «Juan Pérez», `SIN_INTERES`, con un pr
 ### Índice del refuerzo
 
 - **RF-37:** CA-RF37-29 a CA-RF37-31. **RF-38:** CA-RF38-12. Total: 4 criterios.
+
+---
+
+## Paquete 6.2.4 — Corrección del 6.2.1: la frontera de medio peso y la carrera préstamo / abono (RF-37, RF-34, RF-35)
+
+Estado: **Aprobado** por el desarrollador el 2026-12-04, con la opción recomendada en D1 a D4, el matiz de la millonésima de D1 y la contrapropuesta de CA-RF35-08 (sin `DEUDA_ACTIVA_EXISTENTE`).
+
+### Alcance
+
+Corrección (`fix:`) de dos fallos reales del paquete 6.2.1, hallados al revisarlo; ninguno lo vieron los criterios aprobados.
+
+1. **Frontera de medio peso con coma flotante.** D1 de 6.2.1 manda: tras abonar, con saldo restante `s`, `−0,5 < s < 0,5` salda la deuda, `s ≥ 0,5` la deja activa, `s ≤ −0,5` rechaza el abono (`ABONO_EXCEDE_SALDO`), y abonar a una deuda ya saldada es `DEUDA_SALDADA`. El saldo se calcula en coma flotante (`prestado + intereses − abonado`) y se compara con 0,5 tal cual: con montos en centavos que dan 0,50 de saldo, el ruido de la coma flotante lo deja un pelo por debajo (`0,7 − 0,2` da `0,49999999999999994`) y la deuda se salda por error; un saldo de −0,50 puede quedar un pelo por encima de −0,5 y aceptarse un abono que se pasa. Los criterios de 6.2.1 solo usaron valores exactos en binario (499999,5), por eso no lo vieron.
+2. **Carrera entre un préstamo y el abono que salda la deuda.** Registrar un préstamo busca la deuda activa del acreedor **antes** de entrar a la fila de esa deuda. Si entre la búsqueda y su turno un abono salda la deuda, el préstamo se guarda sobre una deuda `saldada` y queda `saldada: true` con saldo positivo, contra D6 de 6.1.2 («una deuda saldada no recibe préstamos»).
+
+No entra: cambios de contrato, de rutas, de códigos de error, de textos ni de Swagger (nada de lo que ve el cliente cambia salvo los resultados incorrectos de estos casos); transacciones de MongoDB para varias instancias (límite ya anotado en 6.1.2 y D12 de 6.2.1).
+
+### Fuentes
+
+- 6.2.1: D1 (tolerancia de medio peso, el saldo no se redondea), D2 (`ABONO_EXCEDE_SALDO`, `DEUDA_SALDADA`), D4 (eliminar un abono reabre la deuda si el saldo restante es `≥ 0,5`), D12; CA-RF37-04 a 09, 19, 20, 23, 29 y 30.
+- 6.1.2: D4 (el préstamo se suma a la deuda **activa** del acreedor), D6 (una deuda saldada no recibe montos: se crea otra), D5 (un solo interés por deuda), CA-RF35-04, CA-RF35-05, CA-RF34-35.
+- RNF-11: el backend calcula con precisión completa y solo redondea al presentar.
+
+### Decisiones (a aprobar)
+
+> **D1 — Qué significa «saldo exactamente 0,50» con coma flotante.** El saldo se calcula con números de coma flotante: sumas y restas de valores con centavos, o con intereses por tasa, dejan un ruido que crece con la magnitud de los montos (por ejemplo `0,7 − 0,2` da un pelo menos de 0,5). Hay que decidir con qué se compara el saldo con ±0,5.
+> - (a) **Recomendada:** el saldo se redondea a **millonésimas de peso (6 decimales)** **solo para decidir** (saldada / activa / exceso / ya saldada / reabrir al eliminar). Lo devuelto y lo mostrado **no cambia**: `saldo`, `prestado`, `intereses` y `abonado` de las respuestas siguen siendo los números sin redondear (RNF-11); la tolerancia es de decisión, no de presentación. Por qué 6 decimales y no centavos: los saldos con interés por tasa tienen más de dos decimales (T7: 348.332,985) y D1 de 6.2.1 ya fija que 0,495 se salda y 0,505 no; redondear a centavos llevaría 0,495 a 0,50 y lo dejaría activo.
+> - (b) Comparar con una épsilon (`|s − 0,5| < 1e-9`): el mismo efecto con un número arbitrario más, y el ruido crece con la magnitud, así que deja de servir antes que (a).
+> - (c) Aritmética decimal exacta (librería de decimales o centavos enteros): resuelve el ruido de raíz, pero obliga a decidir el redondeo del interés por tasa (RNF-11 pide precisión completa) y añade una dependencia: otro paquete.
+>
+> **Regla explícita de (a), y matiz respecto a D1 de 6.2.1 (para que el desarrollador lo vea):** diferencias menores a una millonésima de peso se tratan como iguales. Con (a), un saldo de 0,4999996 cuenta como 0,5 y la deuda queda **activa**, y uno de −0,4999996 cuenta como −0,5 y el abono se **rechaza**; D1 de 6.2.1, leído al pie de la letra, los habría saldado y aceptado. En la práctica solo cambia saldos con interés por tasa que caen a menos de una millonésima de la frontera; los valores de las fronteras de 6.2.1 (0,495, 0,505, 0,5 exacto) no cambian.
+>
+> **Límite conocido de (a):** el ruido de la coma flotante crece con la magnitud de los montos. Hasta unos mil millones de pesos es del orden de 1e-7 y la millonésima lo absorbe; con montos de un orden de 1e10 o más supera la millonésima y la frontera de medio peso puede decidirse mal (una revisión independiente midió que a 1e10 ya falla cerca del 14 % de las combinaciones probadas). El máximo permitido es 999.999.999.999: los criterios solo garantizan hasta mil millones (CA-RF37-32 y 33 lo prueban con 999.999.999,70). Es el límite del tipo de dato, no de la regla.
+
+> **D2 — Qué pasa con un préstamo que llega mientras un abono salda la deuda (carrera).** Hoy el préstamo, ya con la deuda activa leída, entra después del abono y queda sobre una deuda saldada. Principio común a todas las opciones: el resultado debe ser el de **alguna ejecución una detrás de otra**, y nunca una deuda `saldada` con saldo positivo.
+> - (a) **Recomendada:** al entrar a su turno, el préstamo comprueba que la deuda siga activa. Si ya está saldada, se trata como el préstamo a un acreedor sin deuda activa (6.1.2 D6): **abre una deuda nueva** (con el interés que indique el préstamo, o sin interés si no indica ninguno), responde `201` con `deudaCreada` `true` y la deuda nueva en `deuda`. La saldada queda como historial. Los dos movimientos quedan registrados y las respuestas son coherentes con el estado final. Si, en cambio, el préstamo entra **antes** que el abono, se suma a la deuda y el abono se decide con el saldo que incluye ese préstamo (puede ya no saldarla, o saldarla si lo cubre).
+> - (b) Rechazar el préstamo con `409` (código nuevo, p. ej. `DEUDA_SALDADA`): honesto, pero el usuario pierde un préstamo real que acaba de recibir y debe reintentar.
+> - (c) Reabrir la deuda saldada (`saldada` `false`) y sumarle el préstamo: contradice D6 de 6.1.2 (una sola deuda por persona mezclaría lo ya pagado con lo nuevo).
+>
+> Cómo se prueba (no es parte del criterio): el patrón de cruce de CA-RF37-19 y 20 (`cruzar`). Para el orden «el abono salda primero»: el **abono** es la petición que se detiene justo antes de marcar la deuda `saldada` (operación de actualizar sobre las deudas) y el **préstamo** se lanza entonces: lee la deuda aún activa y queda esperando su turno en la fila; al soltar el abono, este salda y el préstamo entra con una deuda que ya no está activa. Para el orden «el préstamo entra primero»: el **préstamo** se detiene justo antes de guardar su transacción y se lanza el **abono**, que espera su turno.
+
+> **D3 — Interés distinto en esa carrera.** Hoy el préstamo con un interés distinto al de la deuda recibe `409` `DEUDA_INTERES_DISTINTO` **antes** de entrar a la fila, comparando contra la deuda tal como la leyó. En la carrera de D2, si el abono salda antes de su turno, en una ejecución en serie (primero el abono, luego el préstamo) ese mismo préstamo habría abierto una deuda nueva con su propio interés.
+> - (a) **Recomendada:** el interés se compara con la deuda tal como está **en el turno del préstamo**: si ya está saldada no hay nada que comparar (deuda nueva con el interés del préstamo); si sigue activa, la comparación de siempre (CA-RF36-14). Así el resultado coincide con alguna ejecución en serie.
+> - (b) Dejar el `409` como está: en serie (primero el abono, luego el préstamo) ese préstamo habría entrado con `201`, así que el `409` no es el resultado de ninguna ejecución en serie y rompe el principio de D2; solo se defiende por conservador. Se quita CA-RF35-09. No se recomienda.
+
+> **D4 — Alcance de los criterios y lo que no cambia.** (a) **Recomendada:** ningún criterio aprobado de 6.2.1 cambia: CA-RF37-04 a 09, 29 y 30 (y CA-RF37-23) siguen valiendo tal cual con los mismos valores; los criterios nuevos solo agregan los casos que la comparación con 0,5 decidía mal. Las filas «ya pasa hoy» de las tablas de abajo son pruebas de no regresión de los valores que la coma flotante sí representa bien. No se añade un criterio aparte para los valores binarios exactos de 6.2.1 (ya los cubren CA-RF37-29 y 07). (b) Reescribir CA-RF37-29 con centavos: pierde la prueba de que 499999,5 sigue funcionando.
+
+### Escenario base
+
+El de 6.2.1: usuario A con sesión, «hoy» es el 2026-11-27 (UTC, sin `X-Zona-Horaria`), «No se guarda nada» significa ni transacciones nuevas ni cambios en las existentes ni en la deuda (incluido `saldada`). Cada caso parte de **su propia deuda sin interés** de «Juan Pérez» con el préstamo indicado, fechado el 2026-11-10, y los abonos con fecha `2026-11-15`, salvo que se diga otra cosa. Los saldos de las respuestas se comparan con `toBeCloseTo(valor, 6)`; en cada fila se indica el saldo resultante.
+
+---
+
+## RF-37 — La frontera de medio peso en centavos
+
+### CA-RF37-32 — Un saldo restante de exactamente 0,50 deja la deuda activa
+
+- **Dado** una deuda de A con cada uno de estos préstamos (sin interés salvo que se indique), a la que se le registra el abono que indica la fila
+
+  | Préstamo | Abono(s) | Saldo | Hoy |
+  |---|---|---|---|
+  | 0,70 | 0,20 | 0,50 | falla |
+  | 22.294,26 | 3.505,40 y luego 18.788,36 | 0,50 | falla |
+  | 15.290,13 con `MONTO_FIJO` de 957,82 | 16.247,45 | 0,50 | falla |
+  | 1.700,70 | 1.700,20 | 0,50 | ya pasa |
+  | 1.000.000,70 | 1.000.000,20 | 0,50 | ya pasa |
+  | 999.999.999,70 | 999.999.999,20 | 0,50 | ya pasa (límite de D1) |
+  | 999.999.999,70 | 500.000.000,10 y luego 499.999.999,10 | 0,50 | ya pasa (límite de D1) |
+
+- **Cuando** A registra ese abono (en la segunda fila, los dos abonos en orden; la deuda queda en el estado de la fila tras el último)
+- **Entonces** responde `201` con `saldo` 0,5 y `deuda.saldada` `false`; la deuda guardada sigue con `saldada` `false`; `GET /deudas` trae `saldo` 0,5 y la deuda cuenta en el `totalAdeudado` (0,5)
+
+> Decisión D1. Las filas «falla» son el fallo 1 del alcance; las «ya pasa» evitan que el arreglo rompa los valores que la coma flotante representaba bien.
+
+### CA-RF37-33 — Un abono que dejaría el saldo en −0,50 se rechaza
+
+- **Dado** una deuda de A con cada uno de estos préstamos, a la que se le intenta registrar el abono que indica la fila
+
+  | Préstamo | Abono | Saldo que quedaría | Hoy |
+  |---|---|---|---|
+  | 0,20 | 0,70 | −0,50 | falla (hoy se acepta) |
+  | 26.982,33 con `MONTO_FIJO` de 655,52 | 27.638,35 | −0,50 | falla (hoy se acepta) |
+  | 999.999.999,70 | 80.015.430,24 y 31.147.764,80 (ya registrados), luego 888.836.805,16 | −0,50 | falla (hoy se acepta; límite de D1) |
+  | 0,50 | 1,00 | −0,50 | ya pasa |
+  | 1.000,20 | 1.000,70 | −0,50 | ya pasa |
+  | 999.999.999,20 | 999.999.999,70 | −0,50 | ya pasa (límite de D1) |
+
+- **Cuando** A envía ese abono (en la tercera fila, los dos primeros abonos se registran antes y son aceptados)
+- **Entonces** responde `409` con `code` `ABONO_EXCEDE_SALDO` y la `action` de CA-RF37-08; no se guarda nada y la deuda sigue activa con su saldo anterior
+
+> Decisión D1.
+
+### CA-RF37-34 — A cada lado de la frontera, con centavos
+
+- **Dado** una deuda de A con cada uno de estos préstamos, a la que se le registra el abono que indica la fila (cada caso sobre la deuda en su estado inicial)
+
+  | Préstamo | Abono | Saldo | Resultado |
+  |---|---|---|---|
+  | 0,69 | 0,20 | 0,49 | `201`, `saldada` `true` |
+  | 0,71 | 0,20 | 0,51 | `201`, `saldada` `false` |
+  | 0,50 | 0,99 | −0,49 | `201`, `saldada` `true` |
+  | 0,50 | 1,01 | −0,51 | `409` `ABONO_EXCEDE_SALDO`, no se guarda nada |
+
+- **Cuando** A registra cada abono
+- **Entonces** el resultado de la última columna, con el `saldo` de la tercera en la respuesta cuando es `201`
+
+> Decisión D1.
+
+### CA-RF37-35 — Con saldo exactamente 0,50, la deuda no está «ya saldada»
+
+- **Dado** una deuda de A con un préstamo de 0,70 y un abono de 0,20 guardados así en la base con `saldada` `false` (saldo 0,50; es el estado que debe dejar el abono de CA-RF37-32, y hoy la API lo dejaría `saldada` `true`, por eso se siembra); y aparte una deuda de A con un préstamo de 0,69 y un abono de 0,20 guardados así en la base con `saldada` `false` (saldo 0,49)
+- **Cuando** A registra un abono de 0,10 a la primera y, aparte, un abono de 0,10 a la segunda
+- **Entonces** el de la primera responde `201` con `saldo` 0,4 y `deuda.saldada` `true`; el de la segunda responde `409` con `code` `DEUDA_SALDADA` y no se guarda nada. Y sobre la primera en su estado inicial, un abono de 0,50 responde `201` con `saldo` 0 y `saldada` `true`
+
+> Decisiones D1 y D2 de 6.2.1: «ya saldada» es `saldada` `true` o un saldo actual menor que 0,5. Hoy el primer caso responde `409` `DEUDA_SALDADA` por error.
+
+### CA-RF37-36 — Eliminar un abono: reabre con 0,50 restantes, no con menos
+
+- **Dado** una deuda de A con un préstamo de 0,70 y dos abonos (0,20 y luego 0,50) que la dejan saldada (`saldada` `true`, saldo 0); y otra de A con un préstamo de 0,69 y dos abonos guardados así en la base, de 0,20 y 0,49, con `saldada` `true`
+- **Cuando** A elimina el abono de 0,50 de la primera y, aparte, el de 0,49 de la segunda
+- **Entonces** la primera responde `204` y queda `saldada` `false` con `saldo` 0,5 (hoy no se reabre por error); la segunda responde `204` y **sigue** `saldada` `true` (el saldo restante, 0,49, es menor que 0,5); y, sobre la primera en su estado inicial, eliminar el abono de 0,20 responde `204` y la deuda **sigue** `saldada` `true` (saldo restante 0,20)
+
+> Decisiones D1 y D4 de 6.2.1.
+
+### CA-RF37-37 — Lo devuelto no se redondea
+
+- **Dado** una deuda de A con `TASA` `0,0123456789` (CA-RF36-05 la permite) y un préstamo de 1000 del 2026-10-10, y «hoy» 2026-11-27 (un mes cumplido: interés 12,3456789)
+- **Cuando** A registra un abono de 1000 con fecha `2026-11-15` y lee la respuesta y `GET /deudas`
+- **Entonces** responde `201` con `deuda.saldada` `false` y `saldo` igual a 12,3456789 con tolerancia de 1e-9 (`toBeCloseTo(12.3456789, 9)`): el saldo trae más de 6 decimales, así que no está redondeado a millonésimas; `intereses` es 12,3456789 con la misma tolerancia, `prestado` 1000 y `abonado` 1000; lo mismo en `GET /deudas`
+
+> Decisión D1: el redondeo a millonésimas solo se usa para decidir; no cambia ninguna cifra devuelta (RNF-11). Hoy ya se cumple; el criterio impide que el arreglo cambie la respuesta. No fija el orden de las operaciones de coma flotante.
+
+---
+
+## RF-35 — Un préstamo y el abono que salda la deuda, a la vez
+
+Escenario: deuda de A con «Juan Pérez», sin interés, con un préstamo de 500.000 (fecha 2026-11-10) y sin abonos; el préstamo nuevo es `{ "acreedor": "Juan Pérez", "monto": 200000, "fecha": "2026-11-20" }` y el abono, `{ "monto": 500000, "fecha": "2026-11-25" }`. Las dos peticiones se lanzan a la vez, con claves de idempotencia distintas.
+
+### CA-RF35-07 — El abono salda primero y el préstamo ya había leído la deuda activa
+
+- **Dado** el escenario, y que el préstamo llega a la fila de la deuda después de que el abono la dejó saldada (el préstamo ya había leído la deuda como activa)
+- **Cuando** se envían a la vez el abono de 500000 y el préstamo de 200000
+- **Entonces** el abono responde `201` con `saldo` 0 y `deuda.saldada` `true`; el préstamo responde `201` con `deudaCreada` `true`, una `deuda.id` **distinta** de la saldada y `deuda.saldada` `false`; quedan dos deudas de «Juan Pérez»: la primera `saldada` `true` con `prestado` 500000, `abonado` 500000 y `saldo` 0 y la segunda `saldada` `false` con `prestado` 200000 y `saldo` 200000; el préstamo nuevo está asociado a la deuda nueva y a ninguna otra; **ninguna deuda queda `saldada` con saldo positivo**; `totalAdeudado` es 200000
+- **Y** tras esa carrera, eliminar el abono de 500000 de la deuda saldada responde `409` con `code` `DEUDA_ACTIVA_EXISTENTE` (hay otra deuda activa con esa persona, CA-RF37-24): el abono sigue y la deuda saldada sigue `saldada`
+- **Y**, sobre la deuda en su estado inicial, si la creación de la transacción del préstamo que abre la deuda nueva falla (la del abono sí se guarda), el préstamo responde `500`, **no queda la deuda nueva** ni transacciones sin deuda, y la deuda saldada no cambia (sigue `saldada` `true`, con su abono y su préstamo de 500000)
+
+> Decisión D2 (a). Hoy el préstamo se guarda en la deuda saldada (`deudaCreada` `false`) y esta queda `saldada` `true` con saldo 200000. Lo del fallo del guardado se apoya en CA-RF34-36 a 38 (deshacer la deuda nueva); para provocarlo hay que fallar solo la segunda creación de transacción de la carrera.
+
+### CA-RF35-08 — El préstamo entra primero y el abono se decide con él
+
+- **Dado** el escenario, y que el préstamo llega a la fila de la deuda antes que el abono (el préstamo ya leyó la deuda activa y está por guardar su transacción cuando llega el abono)
+- **Cuando** se envían a la vez el préstamo de 200000 y el abono de 500000; y, aparte, sobre la deuda en su estado inicial, el préstamo y un abono de 700000
+- **Entonces** en el primer caso el préstamo responde `201` con `deudaCreada` `false` y la misma `deuda.id`, y el abono responde `201` con `saldo` 200000 y `saldada` `false`: una sola deuda, activa, con `prestado` 700000, `abonado` 500000 y `saldo` 200000; en el segundo caso (el abono, sin ese préstamo, habría pasado del saldo) el préstamo responde `201` con `deudaCreada` `false` y el abono responde `201` con `saldo` 0 y `saldada` `true`: una sola deuda, `saldada` `true` con `prestado` 700000 y `abonado` 700000
+- **Y** en el segundo caso, eliminar el abono de 700000 responde `204` y la deuda se reabre (`saldada` `false`, `saldo` 700000), porque no hay otra deuda activa con esa persona
+
+> Decisión D2 (a). Es el comportamiento de hoy; se fija para que el arreglo no lo rompa. El `DEUDA_ACTIVA_EXISTENTE` de CA-RF35-07 no aplica aquí: no hay segunda deuda (contrapropuesta al hallazgo de la revisión, que lo pedía en ambos).
+
+### CA-RF35-09 — Con otro interés, el préstamo se compara con la deuda tal como está en su turno
+
+> Decisión D3 (a) aprobada.
+
+- **Dado** el escenario con una deuda de `TASA` `0,02` y un préstamo de 500000 del 2026-11-10 (con «hoy» 2026-11-27 no ha cumplido ningún mes: el interés vale 0 y el saldo es 500000), y un préstamo de 200000 que indica `SIN_INTERES`
+- **Cuando** se envían a la vez un abono de 500000 con fecha `2026-11-25` (que la salda: saldo 0) y ese préstamo, de modo que el abono salda primero (el préstamo ya había leído la deuda activa)
+- **Entonces** el abono responde `201` con `saldada` `true`; el préstamo responde `201` con `deudaCreada` `true`: abre una deuda nueva `SIN_INTERES` con `valorInteres` 0 y saldo 200000, y la saldada no cambia (`TASA` `0,02`, `saldada` `true`, saldo 0); y, sobre la deuda en su estado inicial, ese mismo préstamo enviado **solo** (sin abono) sigue respondiendo `409` `DEUDA_INTERES_DISTINTO` (CA-RF36-14)
+
+> Decisiones D2 y D3 (a).
+
+### CA-RF35-10 — Dos préstamos a la vez mientras un abono salda la deuda
+
+- **Dado** el escenario (deuda sin interés de 500000), un abono de 500000 que salda la deuda y está detenido justo antes de marcarla `saldada`, y dos préstamos al mismo acreedor: `{ "monto": 200000, "fecha": "2026-11-20" }` y `{ "monto": 200000, "fecha": "2026-11-21" }`
+- **Cuando** mientras el abono está detenido se lanzan a la vez los dos préstamos (con claves de idempotencia distintas; ambos leen la deuda aún activa) y después se suelta el abono
+- **Entonces** el abono responde `201` con `saldada` `true`; **los dos préstamos responden `201`**: uno con `deudaCreada` `true` (abre la deuda nueva) y el otro con `deudaCreada` `false` y la **misma** `deuda.id` que el primero, en cualquier orden entre ellos; **ninguno responde `409`** `DEUDA_REGISTRO_SIMULTANEO` por este cruce (el `409` de CA-RF35-05 solo se tolera cuando dos creaciones chocan de verdad sin ninguna deuda anterior, no cuando existe una saldada); quedan dos deudas de «Juan Pérez»: la saldada (`saldada` `true`, `prestado` 500000, `abonado` 500000, `saldo` 0) y una activa con ambos préstamos (`prestado` 400000, `saldo` 400000); `totalAdeudado` es 400000; ninguna transacción queda sin deuda
+
+> Decisión D2 (a). En serie (abono, préstamo, préstamo) el primer préstamo abre la deuda nueva y el segundo se suma a ella. Hoy los dos se guardan en la saldada. Para probarlo hay que lanzar dos peticiones mientras la primera está detenida (el helper `cruzar` acepta una sola `segunda`; el tester puede ampliarlo en `test/`).
+
+---
+
+## Índice de criterios del paquete 6.2.4
+
+- **RF-37:** CA-RF37-32 a CA-RF37-37.
+- **RF-35:** CA-RF35-07 a CA-RF35-10.
+- **Total:** 10 criterios.
+- **Criterios aprobados que cambian:** ninguno (D4).
+- **Pendiente de decisión del desarrollador:** D1 a D4; el límite de montos de D1 (garantizado hasta mil millones) y la numeración (los criterios de la carrera van como `CA-RF35-xx`, «Agregar montos a un préstamo existente», no como `CA-RF34-xx`).
