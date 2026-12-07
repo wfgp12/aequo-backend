@@ -7,6 +7,7 @@ import {
   mensajeDeCampo,
   usarEntornoDeudas,
 } from '../../test/deudas/arnes-deudas.js';
+import { cruzar } from '../../test/deudas/cruzar-peticiones.js';
 
 // Paquete 6.1.2 (RF-35 y RF-36): sumar montos a una deuda existente y el interés del préstamo.
 describe('POST /deudas/prestamos: sumar a una deuda e interés (integración)', () => {
@@ -84,7 +85,62 @@ describe('POST /deudas/prestamos: sumar a una deuda e interés (integración)', 
       expect(e.transacciones.docs.filter((t) => String(t.deudaId) === saldada)).toHaveLength(1);
     });
 
-    it('CA-RF35-05 si otra petición creó la deuda a la vez (clave duplicada) responde 409 y no guarda nada', async () => {
+    // Cambio aprobado el 2026-12-07 (opción A): el préstamo que choca con la clave duplicada se suma a la deuda creada.
+    const SIN_INTERES = { tipoInteres: 'SIN_INTERES', valorInteres: 0 };
+    const TASA_002 = { tipoInteres: 'TASA', valorInteres: 0.02 };
+    it.each([
+      ['el mismo acreedor', {}, {}, SIN_INTERES],
+      ['el acreedor en minúsculas y con espacios', {}, { acreedor: '  juan pérez  ' }, SIN_INTERES],
+      ['el interés sin indicar en una deuda de tasa', TASA_002, {}, TASA_002],
+    ])(
+      'CA-RF35-05 si otra petición creó la deuda a la vez (clave duplicada), con %s el préstamo se suma a ella y ambos responden 201',
+      async (_caso, delCreador, delChocado, interes) => {
+        // El primero ya buscó la deuda activa (no hay) y va a crearla cuando el segundo la crea entera.
+        const [chocado, creador] = await cruzar(
+          e,
+          { coleccion: e.deudas, operacion: 'crear' },
+          () => e.registrar(e.prestamoBase(delChocado)),
+          () => e.registrar(e.prestamoBase({ monto: 200000, ...delCreador })),
+        );
+
+        expect([creador.status, chocado.status]).toEqual([201, 201]);
+        expect(creador.body.deudaCreada).toBe(true);
+        expect(chocado.body.deudaCreada).toBe(false);
+        expect(chocado.body.deuda).toMatchObject({ id: creador.body.deuda.id, acreedor: 'Juan Pérez', ...interes });
+        expect(e.deudas.docs).toHaveLength(1);
+        expect(e.deudas.docs[0]).toMatchObject({ acreedor: 'Juan Pérez', saldada: false, ...interes });
+        expect(e.transacciones.docs.map((t) => [t.monto, String(t.deudaId)]).sort()).toEqual(
+          [
+            [200000, creador.body.deuda.id],
+            [500000, creador.body.deuda.id],
+          ].sort(),
+        );
+        // La respuesta del préstamo no trae cifras: el total se comprueba en el listado.
+        const { body } = await e.listar();
+        expect(body.items).toHaveLength(1);
+        expect(body.items[0]).toMatchObject({ id: creador.body.deuda.id, prestado: 700000 });
+        expect(body.items[0].prestamos).toHaveLength(2);
+      },
+    );
+
+    it('CA-RF35-05 al sumarse a la deuda creada a la vez con otro interés, responde el 409 de interés y no guarda su préstamo', async () => {
+      const [chocado, creador] = await cruzar(
+        e,
+        { coleccion: e.deudas, operacion: 'crear' },
+        () => e.registrar(e.prestamoBase({ tipoInteres: 'TASA', valorInteres: 0.03 })),
+        () => e.registrar(e.prestamoBase({ monto: 200000, tipoInteres: 'TASA', valorInteres: 0.02 })),
+      );
+
+      expect(creador.status).toBe(201);
+      expect(creador.body.deudaCreada).toBe(true);
+      expect(chocado.status).toBe(409);
+      expect(chocado.body).toEqual(error409(MENSAJES.otroInteres));
+      expect(e.deudas.docs).toHaveLength(1);
+      expect(e.deudas.docs[0]).toMatchObject({ tipoInteres: 'TASA', valorInteres: 0.02 });
+      expect(e.transacciones.docs.map((t) => t.monto)).toEqual([200000]);
+    });
+
+    it('CA-RF35-05 si el choque se repite siempre y la deuda nunca aparece, termina con 409 y no guarda nada', async () => {
       vi.spyOn(e.deudas, 'create').mockRejectedValue(errorDeClaveDuplicada());
 
       const { status, body } = await e.registrar(e.prestamoBase());

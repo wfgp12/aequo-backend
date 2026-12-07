@@ -535,11 +535,30 @@ Usuario A con sesión. **Préstamo base:** `{ "acreedor": "Juan Pérez", "monto"
 
 ### CA-RF35-05 — Dos creaciones a la vez de la misma deuda
 
-- **Dado** que al crear la deuda la base responde clave duplicada (código 11000)
-- **Cuando** A registra el préstamo
-- **Entonces** responde `409` (no `500`) y no se guarda nada
+> Cambio aprobado por el desarrollador el 2026-12-07 (opción A). Reemplaza al comportamiento anterior, en el que el préstamo que chocaba con la clave duplicada respondía `409` `DEUDA_REGISTRO_SIMULTANEO` y no guardaba nada.
 
-> Decisión D4.
+- **Dado** que A no tiene deuda activa con «Juan Pérez»
+- **Cuando** A registra a la vez dos préstamos de «Juan Pérez» y ambos buscan la deuda activa antes de que exista: uno la crea y el otro, al crearla, recibe de la base clave duplicada (código 11000)
+- **Entonces** los dos responden `201`: el que creó la deuda con `deudaCreada` `true` y el otro con `deudaCreada` `false` y la misma `deuda.id`; queda una sola deuda activa de «Juan Pérez» con los dos préstamos y ningún préstamo sin deuda; al listarla (`GET /deudas`), su `prestado` es la suma de los dos (500000 + 200000 = 700000)
+- Lo mismo si el que choca escribe el acreedor distinto en mayúsculas o espacios de los extremos (`  juan pérez  `), como en CA-RF35-02: se suma a la misma deuda, que conserva el nombre `Juan Pérez`
+
+Dentro de esa deuda siguen las reglas de siempre:
+
+- **Dado** el mismo cruce, donde la deuda la crea el préstamo con `TASA` `0,02`
+- **Cuando** el que choca no indica interés
+- **Entonces** responde `201` con `deudaCreada` `false` y la deuda conserva `TASA` `0,02` (CA-RF36-13)
+
+- **Dado** el mismo cruce, donde la deuda la crea el préstamo con `TASA` `0,02` y el que choca indica `TASA` `0,03`
+- **Cuando** el que choca se suma a la deuda creada
+- **Entonces** responde `409` `DEUDA_INTERES_DISTINTO` (CA-RF36-14) y no guarda su préstamo; la deuda queda en `TASA` `0,02` con un solo préstamo
+
+Último recurso:
+
+- **Dado** que crear la deuda responde clave duplicada **siempre** y la deuda activa nunca aparece al buscarla (el choque se repite sin fin)
+- **Cuando** A registra el préstamo
+- **Entonces** la petición termina (el servicio reintenta un número acotado de veces) y responde `409` `DEUDA_REGISTRO_SIMULTANEO` (no `500`), sin guardar nada
+
+> Decisión D4, modificada el 2026-12-07 (opción A).
 
 ---
 
@@ -1615,7 +1634,7 @@ Escenario: deuda de A con «Juan Pérez», sin interés, con un préstamo de 500
 
 - **Dado** el escenario (deuda sin interés de 500000), un abono de 500000 que salda la deuda y está detenido justo antes de marcarla `saldada`, y dos préstamos al mismo acreedor: `{ "monto": 200000, "fecha": "2026-11-20" }` y `{ "monto": 200000, "fecha": "2026-11-21" }`
 - **Cuando** mientras el abono está detenido se lanzan a la vez los dos préstamos (con claves de idempotencia distintas; ambos leen la deuda aún activa) y después se suelta el abono
-- **Entonces** el abono responde `201` con `saldada` `true`; **los dos préstamos responden `201`**: uno con `deudaCreada` `true` (abre la deuda nueva) y el otro con `deudaCreada` `false` y la **misma** `deuda.id` que el primero, en cualquier orden entre ellos; **ninguno responde `409`** `DEUDA_REGISTRO_SIMULTANEO` por este cruce (el `409` de CA-RF35-05 solo se tolera cuando dos creaciones chocan de verdad sin ninguna deuda anterior, no cuando existe una saldada); quedan dos deudas de «Juan Pérez»: la saldada (`saldada` `true`, `prestado` 500000, `abonado` 500000, `saldo` 0) y una activa con ambos préstamos (`prestado` 400000, `saldo` 400000); `totalAdeudado` es 400000; ninguna transacción queda sin deuda
+- **Entonces** el abono responde `201` con `saldada` `true`; **los dos préstamos responden `201`**: uno con `deudaCreada` `true` (abre la deuda nueva) y el otro con `deudaCreada` `false` y la **misma** `deuda.id` que el primero, en cualquier orden entre ellos; **ninguno responde `409`** `DEUDA_REGISTRO_SIMULTANEO` por este cruce (desde el cambio del 2026-12-07 a CA-RF35-05, ni siquiera dos creaciones que chocan responden `409`, salvo el último recurso de CA-RF35-05: el que choca se suma a la deuda creada); quedan dos deudas de «Juan Pérez»: la saldada (`saldada` `true`, `prestado` 500000, `abonado` 500000, `saldo` 0) y una activa con ambos préstamos (`prestado` 400000, `saldo` 400000); `totalAdeudado` es 400000; ninguna transacción queda sin deuda
 
 > Decisión D2 (a). En serie (abono, préstamo, préstamo) el primer préstamo abre la deuda nueva y el segundo se suma a ella. Hoy los dos se guardan en la saldada. Para probarlo hay que lanzar dos peticiones mientras la primera está detenida (el helper `cruzar` acepta una sola `segunda`; el tester puede ampliarlo en `test/`).
 
@@ -1626,5 +1645,5 @@ Escenario: deuda de A con «Juan Pérez», sin interés, con un préstamo de 500
 - **RF-37:** CA-RF37-32 a CA-RF37-41 (del 38 al 41 agregados por propuesta A).
 - **RF-35:** CA-RF35-07 a CA-RF35-10.
 - **Total:** 14 criterios.
-- **Criterios aprobados que cambian:** ninguno (D4) hasta la propuesta A (2026-12-06), que cambia CA-RF37-33 y CA-RF37-29 de 6.2.1 y agrega CA-RF37-38 a CA-RF37-41.
+- **Criterios aprobados que cambian:** ninguno (D4) hasta la propuesta A (2026-12-06), que cambia CA-RF37-33 y CA-RF37-29 de 6.2.1 y agrega CA-RF37-38 a CA-RF37-41; y el cambio del 2026-12-07 (opción A), que reescribe CA-RF35-05 de 6.1.2 (el préstamo que choca al crear la deuda se suma a ella en lugar de responder `409`). El total no cambia: CA-RF35-05 pertenece a 6.1.2.
 - **Pendiente de decisión del desarrollador:** D1 a D4; el límite de montos de D1 (garantizado hasta mil millones) y la numeración (los criterios de la carrera van como `CA-RF35-xx`, «Agregar montos a un préstamo existente», no como `CA-RF34-xx`).
