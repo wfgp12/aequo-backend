@@ -90,42 +90,76 @@ describe('Abonos: la frontera de medio peso con centavos (integración)', () => 
     );
   });
 
-  describe('CA-RF37-33 un abono que dejaría el saldo en −0,50 se rechaza', () => {
+  // Cambio por propuesta A (2026-12-06): con saldo resultante de exactamente −0,50 el abono se acepta y la deuda queda
+  // saldada; solo un saldo menor que −0,50 se rechaza (CA-RF37-38).
+  describe('CA-RF37-33 un abono que dejaría el saldo en −0,50 exacto se acepta y salda la deuda', () => {
     it.each<[string, number, Doc, number[]]>([
-      ['falla hoy: préstamo 1,51, abono 2,01', 1.51, {}, [2.01]],
+      ['ya pasa: préstamo 1,51, abono 2,01', 1.51, {}, [2.01]],
       [
-        'falla hoy: préstamo 26.982,33 con monto fijo 655,52, abono 27.638,35',
+        'ya pasa: préstamo 26.982,33 con monto fijo 655,52, abono 27.638,35',
         26982.33,
         { tipoInteres: 'MONTO_FIJO', valorInteres: 655.52 },
         [27638.35],
       ],
       [
-        'falla hoy (límite de D1): préstamo 999.999.999,70, abonos 80.015.430,24 y 31.147.764,80 y luego 888.836.805,16',
+        'ya pasa (límite de D1): préstamo 999.999.999,70, abonos 80.015.430,24 y 31.147.764,80 y luego 888.836.805,16',
         999999999.7,
         {},
         [80015430.24, 31147764.8, 888836805.16],
       ],
-      ['ya pasa: préstamo 0,50, abono 1,00', 0.5, {}, [1]],
-      ['ya pasa: préstamo 1.000,20, abono 1.000,70', 1000.2, {}, [1000.7]],
+      ['falla hoy: préstamo 0,50, abono 1,00', 0.5, {}, [1]],
+      ['falla hoy: préstamo 1.000,20, abono 1.000,70', 1000.2, {}, [1000.7]],
       [
-        'ya pasa (límite de D1): préstamo 999.999.999,20, abono 999.999.999,70',
+        'falla hoy (límite de D1): préstamo 999.999.999,20, abono 999.999.999,70',
         999999999.2,
         {},
         [999999999.7],
       ],
+      // Trampas: la coma flotante deja −0,5000000000000001 (o peor); basta redondear a millonésimas para decidir.
+      ['falla hoy (ruido): préstamo 0,57, abono 1,07', 0.57, {}, [1.07]],
+      ['falla hoy (ruido): préstamo 0,60, abono 1,10', 0.6, {}, [1.1]],
+      ['falla hoy (ruido): préstamo 1.023,63, abono 1.024,13', 1023.63, {}, [1024.13]],
     ])(
-      'CA-RF37-33 %s: responde 409 (el abono supera el saldo) y no guarda nada',
+      'CA-RF37-33 %s: responde 201 con saldo −0,5 y la deuda queda saldada',
       async (_caso, prestamo, interes, abonos) => {
         const deudaId = await deudaCon(prestamo, interes);
         const previos = abonos.slice(0, -1);
         if (previos.length > 0)
           expect((await abonarEnOrden(deudaId, previos)).status).toBe(201);
-        const antes = e.foto();
 
         const { status, body } = await e.abonar(
           deudaId,
           abono(abonos[abonos.length - 1]),
         );
+
+        expect(status).toBe(201);
+        expect(body.deuda.saldo).toBeCloseTo(-0.5, 6);
+        expect(body.deuda.saldada).toBe(true);
+        expect(guardada(deudaId).saldada).toBe(true);
+        const lista = await e.listarAbonos(deudaId);
+        expect(lista.body.items).toHaveLength(abonos.length);
+      },
+    );
+  });
+
+  describe('CA-RF37-38 un abono que dejaría el saldo por debajo de −0,50 se rechaza', () => {
+    it.each<[string, number, number]>([
+      ['préstamo 0,50, abono 1,01 (−0,51)', 0.5, 1.01],
+      ['préstamo 1.000,20, abono 1.000,71 (−0,51)', 1000.2, 1000.71],
+      ['préstamo 1.023,63, abono 1.024,14 (−0,51)', 1023.63, 1024.14],
+      [
+        'préstamo 999.999.999,20, abono 999.999.999,71 (−0,51, límite de D1)',
+        999999999.2,
+        999999999.71,
+      ],
+      ['préstamo 500.000, abono 500.001 (−1)', 500000, 500001],
+    ])(
+      'CA-RF37-38 ya pasa: %s responde 409 (el abono supera el saldo) y no guarda nada',
+      async (_caso, prestamo, monto) => {
+        const deudaId = await deudaCon(prestamo);
+        const antes = e.foto();
+
+        const { status, body } = await e.abonar(deudaId, abono(monto));
 
         expect(status).toBe(409);
         expect(body).toMatchObject({
@@ -136,6 +170,108 @@ describe('Abonos: la frontera de medio peso con centavos (integración)', () => 
         expect(guardada(deudaId).saldada).toBe(false);
       },
     );
+
+    it('CA-RF37-38 falla hoy: tras saldar con −0,50, un abono de 0,01 responde 409 DEUDA_SALDADA y no guarda nada', async () => {
+      const deudaId = await deudaCon(0.5);
+      expect((await e.abonar(deudaId, abono(1))).status).toBe(201);
+      const antes = e.foto();
+
+      const { status, body } = await e.abonar(deudaId, abono(0.01));
+
+      expect(status).toBe(409);
+      expect(body).toMatchObject({
+        statusCode: 409,
+        message: MENSAJES.deudaSaldada,
+      });
+      expect(e.foto()).toEqual(antes);
+    });
+  });
+
+  // Ventana de decisión con Math.round sobre millonésimas, con valores que la API sí produce: la tasa admite 10
+  // decimales (interés = 1000 × tasa tras un mes cumplido).
+  describe('CA-RF37-39 el borde del redondeo a millonésimas, con interés por tasa', () => {
+    it.each<[string, number, number, number, 201 | 409, boolean | null]>([
+      ['falla hoy', 0.0004999996, 1001, -0.5000004, 201, true],
+      ['ya pasa', 0.0004999994, 1001, -0.5000006, 409, null],
+      ['falla hoy', 0.0004999996, 1000, 0.4999996, 201, false],
+      ['ya pasa', 0.0004999994, 1000, 0.4999994, 201, true],
+    ])(
+      'CA-RF37-39 %s: tasa %s y abono %s (saldo %s) responde %s',
+      async (_hoy, tasa, monto, saldo, estado, saldada) => {
+        const deudaId = await e.sembrarDeuda({
+          tipoInteres: 'TASA',
+          valorInteres: tasa,
+        });
+        await e.sembrarPrestamo(deudaId, {
+          monto: 1000,
+          fecha: dia('2026-10-10'),
+        });
+        const antes = e.foto();
+
+        const { status, body } = await e.abonar(deudaId, abono(monto));
+
+        expect(status).toBe(estado);
+        if (estado === 409) {
+          expect(body).toMatchObject({
+            statusCode: 409,
+            message: MENSAJES.abonoExcedeSaldo,
+          });
+          expect(e.foto()).toEqual(antes);
+          return;
+        }
+        expect(body.deuda.saldo).toBeCloseTo(saldo, 6);
+        expect(body.deuda.saldada).toBe(saldada);
+        expect(guardada(deudaId).saldada).toBe(saldada);
+      },
+    );
+  });
+
+  describe('CA-RF37-40 GET /deudas tras un abono que deja −0,50: saldada y sin sumar al total adeudado', () => {
+    it('CA-RF37-40 falla hoy: la deuda sale saldada con saldo −0,5 y el totalAdeudado es 0', async () => {
+      const deudaId = await deudaCon(0.5);
+      expect((await e.abonar(deudaId, abono(1))).status).toBe(201);
+
+      const listado = await e.listar();
+
+      expect(listado.status).toBe(200);
+      expect(listado.body.items).toHaveLength(1);
+      expect(listado.body.items[0].saldada).toBe(true);
+      expect(listado.body.items[0].saldo).toBeCloseTo(-0.5, 6);
+      expect(listado.body.totalAdeudado).toBe(0);
+    });
+  });
+
+  describe('CA-RF37-41 eliminar el abono que dejó la deuda en −0,50 la reabre con saldo 0,50', () => {
+    it('CA-RF37-41 (a) falla hoy: con el abono registrado por la API, responde 204 y la deuda se reabre con saldo 0,5', async () => {
+      const deudaId = await deudaCon(0.5);
+      const abonado = await e.abonar(deudaId, abono(1));
+      expect(abonado.status).toBe(201);
+
+      const { status } = await e.eliminarAbono(deudaId, abonado.body.abono.id);
+
+      expect(status).toBe(204);
+      expect(guardada(deudaId).saldada).toBe(false);
+      const listado = await e.listar();
+      expect(listado.body.items[0].saldada).toBe(false);
+      expect(listado.body.items[0].saldo).toBeCloseTo(0.5, 6);
+      expect(listado.body.totalAdeudado).toBeCloseTo(0.5, 6);
+    });
+
+    it('CA-RF37-41 (b) ya pasa: con el abono guardado así en la base, responde 204 y la deuda se reabre con saldo 0,5', async () => {
+      const deudaId = await deudaCon(0.5, { saldada: true });
+      const abonoId = await e.sembrarAbono(deudaId, undefined, {
+        monto: 1,
+        fecha: dia('2026-11-15'),
+      });
+
+      const { status } = await e.eliminarAbono(deudaId, abonoId);
+
+      expect(status).toBe(204);
+      expect(guardada(deudaId).saldada).toBe(false);
+      const listado = await e.listar();
+      expect(listado.body.items[0].saldo).toBeCloseTo(0.5, 6);
+      expect(listado.body.totalAdeudado).toBeCloseTo(0.5, 6);
+    });
   });
 
   describe('CA-RF37-34 a cada lado de la frontera, con centavos', () => {

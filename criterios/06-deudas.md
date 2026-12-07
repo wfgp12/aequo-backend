@@ -986,6 +986,8 @@ Cada una trae la opción recomendada y las alternativas. **Las cifras del cálcu
 > - (a) **Recomendada:** no. Si el abono dejaría el saldo en `−0,5` o menos: `409` con código nuevo `ABONO_EXCEDE_SALDO` (action: «Abona como máximo el saldo pendiente»). Si la deuda ya está saldada (`saldada` `true`) o su saldo actual es menor que 0,5: `409` con código nuevo `DEUDA_SALDADA` (action: «Esta deuda ya está saldada: no necesita más abonos»). El orden es: validar el cuerpo (`400`), la deuda (`404`), saldada (`409`), exceso (`409`). 6.1.3 ya partió de que «6.2.1 rechace abonar de más»; el saldo negativo queda como situación defensiva (D9 de 6.1.3), no como camino normal.
 > - (b) Permitirlo: saldo negativo («a favor»), `saldada` `true`. Cero código de rechazo, pero un dedo de más en el teclado se guarda en silencio y el abono sobrante falsea el balance.
 > - (c) Recortar el abono al saldo: el balance no coincide con lo que el usuario digitó. Descartada.
+>
+> **Cambio por propuesta A (2026-12-06), paquete 6.2.4 (el detalle está en D1 de 6.2.4):** de D1 (b) y D2 (a) cambia solo la frontera inferior. El abono se rechaza con `ABONO_EXCEDE_SALDO` únicamente si el saldo resultante es **menor que −0,5** (estrictamente); con exactamente −0,5 se acepta y la deuda queda saldada. Donde arriba dice «`s ≤ −0,5` se rechaza» o «−0,5 o menos», léase «`s < −0,5`». Lo demás no cambia (`−0,5 < s < 0,5` o `s = −0,5` saldada; `s ≥ 0,5` activa; abonar con saldo menor que 0,5 es `DEUDA_SALDADA`).
 
 > **D3 — `metodoPago` del abono.** Es obligatorio en `transacciones` y RF-37 no lo pide.
 > - (a) **Recomendada:** el servidor guarda `EFECTIVO` y no se acepta en el cuerpo (`400`), igual que en los préstamos (D3 de 6.1.2). Ningún total depende de él.
@@ -1337,9 +1339,11 @@ Usuario A con sesión. **Deuda base:** «Juan Pérez», `SIN_INTERES`, con un pr
 
 - **Dado** la deuda base (sin interés, préstamo de 500000, saldo 500.000)
 - **Cuando** A registra un abono de 499999,5 (queda exactamente 0,5) y, sobre la deuda en su estado inicial, otro de 500000,5 (quedaría exactamente −0,5)
-- **Entonces** el primero responde `201` con `saldo` 0,5 y la deuda **sigue activa** (`saldada` `false`); el segundo responde `409` `ABONO_EXCEDE_SALDO` y no se guarda nada
+- **Entonces** el primero responde `201` con `saldo` 0,5 y la deuda **sigue activa** (`saldada` `false`); el segundo responde `201` con `saldo` −0,5 y `deuda.saldada` `true` (la deuda guardada queda `saldada` `true`)
 
-> Decisión D1: `s ≥ 0,5` sigue activa; `s ≤ −0,5` se rechaza.
+> Decisión D1: `s ≥ 0,5` sigue activa; `s = −0,5` queda saldada y solo `s < −0,5` se rechaza.
+>
+> **Cambio por propuesta A (2026-12-06):** el segundo caso antes esperaba `409` `ABONO_EXCEDE_SALDO` y que no se guardara nada (frontera `s ≤ −0,5`); ahora el −0,5 exacto se acepta y salda (ver D1 de 6.2.4). El primer caso no cambia.
 
 ### CA-RF37-30 — «Ya saldada» por el estado guardado o por el saldo
 
@@ -1375,6 +1379,8 @@ Usuario A con sesión. **Deuda base:** «Juan Pérez», `SIN_INTERES`, con un pr
 
 Estado: **Aprobado** por el desarrollador el 2026-12-04, con la opción recomendada en D1 a D4, el matiz de la millonésima de D1 y la contrapropuesta de CA-RF35-08 (sin `DEUDA_ACTIVA_EXISTENTE`).
 
+> **Cambio por propuesta A (2026-12-06), aprobado por el desarrollador («aplicala»):** la frontera inferior de D1 pasa de «`s ≤ −0,5` se rechaza» a «`s < −0,5` se rechaza» (y `s = −0,5` queda saldada). Criterios que cambian: **CA-RF37-33** (se reescribe: −0,50 exacto se acepta y salda), **CA-RF37-29** de 6.2.1 (su segundo caso, 500000,5, pasa a `201` saldada). **Criterios nuevos:** CA-RF37-38 (el rechazo empieza en el primer valor menor que −0,5), CA-RF37-39 (borde del redondeo con interés por tasa), CA-RF37-40 (`GET /deudas`) y CA-RF37-41 (reapertura desde −0,50). Criterios sin cambio de resultado, con nota: CA-RF37-34 (todas sus filas valen igual), CA-RF37-36 (ahora una deuda saldada puede tener saldo en [−0,5; 0,5)). La decisión D1 de 6.2.1 y su texto de D2 quedan con la nota correspondiente. Los textos de Swagger del abono (`deudas.controller.ts`, `registrar-abono.dto.ts`: «−0,5 o menos») pasan a decir «menos de −0,5»; ninguna prueba exige esos textos (`deudas-swagger.spec.ts` solo pide que mencionen «medio peso» o «0,5»), así que no se tocan pruebas de Swagger. **Textos de producción que quedan desactualizados** (para el implementador): `src/common/swagger.ts` línea 82 («−0,5 o menos», «menor que medio peso en valor absoluto»); `src/deudas/dto/deuda-respuesta.dto.ts` línea 34 («en valor absoluto», falsa con s = −0,5); `src/deudas/deudas.controller.ts` ~156 y ~176-178; `src/deudas/dto/registrar-abono.dto.ts` línea 16.
+
 ### Alcance
 
 Corrección (`fix:`) de dos fallos reales del paquete 6.2.1, hallados al revisarlo; ninguno lo vieron los criterios aprobados.
@@ -1397,9 +1403,17 @@ No entra: cambios de contrato, de rutas, de códigos de error, de textos ni de S
 > - (b) Comparar con una épsilon (`|s − 0,5| < 1e-9`): el mismo efecto con un número arbitrario más, y el ruido crece con la magnitud, así que deja de servir antes que (a).
 > - (c) Aritmética decimal exacta (librería de decimales o centavos enteros): resuelve el ruido de raíz, pero obliga a decidir el redondeo del interés por tasa (RNF-11 pide precisión completa) y añade una dependencia: otro paquete.
 >
-> **Regla explícita de (a), y matiz respecto a D1 de 6.2.1 (para que el desarrollador lo vea):** diferencias menores a una millonésima de peso se tratan como iguales. Con (a), un saldo de 0,4999996 cuenta como 0,5 y la deuda queda **activa**, y uno de −0,4999996 cuenta como −0,5 y el abono se **rechaza**; D1 de 6.2.1, leído al pie de la letra, los habría saldado y aceptado. En la práctica solo cambia saldos con interés por tasa que caen a menos de una millonésima de la frontera; los valores de las fronteras de 6.2.1 (0,495, 0,505, 0,5 exacto) no cambian.
+> **Regla explícita de (a), y matiz respecto a D1 de 6.2.1 (para que el desarrollador lo vea):** diferencias menores a una millonésima de peso se tratan como iguales. Con (a), un saldo de 0,4999996 cuenta como 0,5 y la deuda queda **activa**; D1 de 6.2.1, leído al pie de la letra, la habría saldado. **Retractado por propuesta A (2026-12-06):** la versión aprobada decía también que un saldo de −0,4999996 «cuenta como −0,5 y el abono se **rechaza**»; ya no es así: un saldo de ese orden se **acepta** (ver la ventana de decisión más abajo). Además, ese ejemplo estaba mal escrito: −0,4999996 está por encima de −0,5. En la práctica solo cambia saldos con interés por tasa que caen a menos de una millonésima de la frontera; los valores de las fronteras de 6.2.1 (0,495, 0,505, 0,5 exacto) no cambian.
 >
 > **Límite conocido de (a):** el ruido de la coma flotante crece con la magnitud de los montos. Hasta unos mil millones de pesos es del orden de 1e-7 y la millonésima lo absorbe; con montos de un orden de 1e10 o más supera la millonésima y la frontera de medio peso puede decidirse mal (una revisión independiente midió que a 1e10 ya falla cerca del 14 % de las combinaciones probadas). El máximo permitido es 999.999.999.999: los criterios solo garantizan hasta mil millones (CA-RF37-32 y 33 lo prueban con 999.999.999,70). Es el límite del tipo de dato, no de la regla.
+>
+> **Cambio por propuesta A (2026-12-06) — frontera inferior.** La regla que decide, con `s` el saldo resultante ya redondeado a millonésimas (solo para decidir): `s < −0,5` → se rechaza con `409` `ABONO_EXCEDE_SALDO`; `−0,5 ≤ s < 0,5` → la deuda queda **saldada** (incluido `s = −0,5` exacto); `s ≥ 0,5` → sigue activa; abonar a una deuda con `saldada` `true` o con saldo actual menor que 0,5 → `409` `DEUDA_SALDADA`; al eliminar un abono se reabre si el saldo restante es `≥ 0,5` (sin cambio). Lo devuelto (`saldo`, etc.) sigue sin redondear.
+>
+> **Por qué.** El cliente solo envía abonos en pesos enteros. Con la frontera `s ≤ −0,5`, una deuda con saldo exactamente `x,5` (p. ej. 100,5) no se podía terminar de pagar: el abono entero que la deja en −0,5 se rechazaba, y el entero menor la dejaba activa con 0,5. Con la regla A, toda deuda con saldo `x,5` se cierra con pesos enteros. La tolerancia es simétrica solo hacia abajo: la deuda se da por pagada hasta medio peso de más (−0,5 incluido), pero no se acepta pasarse por más de medio peso. Por el otro lado no cambia nada: con saldo restante de exactamente 0,5 la deuda sigue activa.
+>
+> **Ventana de decisión, definida con `Math.round`.** Sea `r = Math.round(s × 1.000.000)`, el saldo resultante en millonésimas de peso (`Math.round` lleva el .5 hacia +∞). El abono se **acepta** si `r ≥ −500000` y se **rechaza** (`ABONO_EXCEDE_SALDO`) si `r ≤ −500001`; la deuda queda **saldada** si `r ≤ 499999` y **activa** si `r ≥ 500000`. Dicho en pesos: por abajo se acepta hasta un saldo de −0,5000005 inclusive (−0,5000004 se acepta; −0,5000006 se rechaza) y, por arriba, un saldo de 0,4999994 salda y uno de 0,4999995 o más deja activa (0,4999996 deja activa). Los saldos exactamente en una de esas medias millonésimas no se prueban (decide la coma flotante).
+>
+> **Efecto sobre la coma flotante.** Los valores que dan −0,50 exacto en centavos pueden salir de la coma flotante como −0,4999999999999998 (hoy se aceptan por casualidad) o como −0,5000000000000001 (hoy se rechazan). Con la regla A ambos deben dar `201` y saldada; basta que se redondee a millonésimas para decidir. Una comparación `s < −0,5` sin redondear rechazaría por error las filas de ruido negativo (CA-RF37-33, filas «trampa»). Con abonos de centavos el ruido nunca cruza el −0,51 (distancia de un centavo), así que no existe una fila de rechazo «que hoy se acepte» con centavos: las filas de CA-RF37-38 son de no regresión. El borde del redondeo sí se prueba con valores reales de la API usando interés por tasa (CA-RF37-39). Cambio por la millonésima: un saldo de −0,5000004 cuenta como −0,5 y se **acepta** (antes se rechazaba).
 
 > **D2 — Qué pasa con un préstamo que llega mientras un abono salda la deuda (carrera).** Hoy el préstamo, ya con la deuda activa leída, entra después del abono y queda sobre una deuda saldada. Principio común a todas las opciones: el resultado debe ser el de **alguna ejecución una detrás de otra**, y nunca una deuda `saldada` con saldo positivo.
 > - (a) **Recomendada:** al entrar a su turno, el préstamo comprueba que la deuda siga activa. Si ya está saldada, se trata como el préstamo a un acreedor sin deuda activa (6.1.2 D6): **abre una deuda nueva** (con el interés que indique el préstamo, o sin interés si no indica ninguno), responde `201` con `deudaCreada` `true` y la deuda nueva en `deuda`. La saldada queda como historial. Los dos movimientos quedan registrados y las respuestas son coherentes con el estado final. Si, en cambio, el préstamo entra **antes** que el abono, se suma a la deuda y el abono se decide con el saldo que incluye ese préstamo (puede ya no saldarla, o saldarla si lo cubre).
@@ -1441,23 +1455,28 @@ El de 6.2.1: usuario A con sesión, «hoy» es el 2026-11-27 (UTC, sin `X-Zona-H
 
 > Decisión D1. Las filas «falla» son el fallo 1 del alcance; las «ya pasa» evitan que el arreglo rompa los valores que la coma flotante representaba bien.
 
-### CA-RF37-33 — Un abono que dejaría el saldo en −0,50 se rechaza
+### CA-RF37-33 — Un abono que dejaría el saldo en −0,50 exacto se acepta y salda la deuda
 
-- **Dado** una deuda de A con cada uno de estos préstamos, a la que se le intenta registrar el abono que indica la fila
+> **Cambio por propuesta A (2026-12-06):** antes este criterio decía «Un abono que dejaría el saldo en −0,50 se rechaza» (`409` `ABONO_EXCEDE_SALDO`). Ahora se acepta: `s = −0,5` queda saldada y solo `s < −0,5` se rechaza (CA-RF37-38). Se mantienen las mismas filas de valores; cambia el resultado y se añaden las filas «trampa» de ruido de coma flotante.
 
-  | Préstamo | Abono | Saldo que quedaría | Hoy |
-  |---|---|---|---|
-  | 1,51 | 2,01 | −0,50 | falla (hoy se acepta) |
-  | 26.982,33 con `MONTO_FIJO` de 655,52 | 27.638,35 | −0,50 | falla (hoy se acepta) |
-  | 999.999.999,70 | 80.015.430,24 y 31.147.764,80 (ya registrados), luego 888.836.805,16 | −0,50 | falla (hoy se acepta; límite de D1) |
-  | 0,50 | 1,00 | −0,50 | ya pasa |
-  | 1.000,20 | 1.000,70 | −0,50 | ya pasa |
-  | 999.999.999,20 | 999.999.999,70 | −0,50 | ya pasa (límite de D1) |
+- **Dado** una deuda de A con cada uno de estos préstamos, a la que se le registra el abono que indica la fila
 
-- **Cuando** A envía ese abono (en la tercera fila, los dos primeros abonos se registran antes y son aceptados)
-- **Entonces** responde `409` con `code` `ABONO_EXCEDE_SALDO` y la `action` de CA-RF37-08; no se guarda nada y la deuda sigue activa con su saldo anterior
+  | Préstamo | Abono | Saldo que quedaría | Coma flotante | Hoy |
+  |---|---|---|---|---|
+  | 1,51 | 2,01 | −0,50 | −0,4999999999999998 | ya pasa (se acepta por casualidad) |
+  | 26.982,33 con `MONTO_FIJO` de 655,52 | 27.638,35 | −0,50 | −0,499999999996362 | ya pasa (se acepta por casualidad) |
+  | 999.999.999,70 | 80.015.430,24 y 31.147.764,80 (ya registrados), luego 888.836.805,16 | −0,50 | −0,49999988079071045 | ya pasa (se acepta por casualidad; límite de D1) |
+  | 0,50 | 1,00 | −0,50 | −0,5 | falla (hoy se rechaza) |
+  | 1.000,20 | 1.000,70 | −0,50 | −0,5 | falla (hoy se rechaza) |
+  | 999.999.999,20 | 999.999.999,70 | −0,50 | −0,5 | falla (hoy se rechaza; límite de D1) |
+  | 0,57 | 1,07 | −0,50 | −0,5000000000000001 | falla (hoy se rechaza; trampa: no basta `s < −0,5` sin redondear) |
+  | 0,60 | 1,10 | −0,50 | −0,5000000000000001 | falla (ídem) |
+  | 1.023,63 | 1.024,13 | −0,50 | −0,5000000000001137 | falla (ídem) |
 
-> Decisión D1. Todas las filas parten de un saldo previo de 0,50 o más (si fuera menor, la deuda ya estaría saldada y la respuesta sería `DEUDA_SALDADA`, CA-RF37-35). Corregido tras la revisión: la fila de préstamo 0,20 y abono 0,70 se cambió por la de 1,51 y 2,01.
+- **Cuando** A registra ese abono (en la tercera fila, los dos primeros abonos se registran antes y son aceptados)
+- **Entonces** responde `201` con `saldo` −0,5 (`toBeCloseTo(-0.5, 6)`, sin redondear) y `deuda.saldada` `true`; la deuda guardada queda `saldada` `true` y el abono se guarda (la lista de abonos de la deuda lo trae)
+
+> Decisión D1 (con el cambio por propuesta A). Todas las filas parten de un saldo previo de 0,50 o más (si fuera menor, la deuda ya estaría saldada y la respuesta sería `DEUDA_SALDADA`, CA-RF37-35). Las columnas «Coma flotante» son lo que da `préstamo + intereses − abonado` en Node (verificado el 2026-12-06).
 
 ### CA-RF37-34 — A cada lado de la frontera, con centavos
 
@@ -1473,7 +1492,7 @@ El de 6.2.1: usuario A con sesión, «hoy» es el 2026-11-27 (UTC, sin `X-Zona-H
 - **Cuando** A registra cada abono
 - **Entonces** el resultado de la última columna, con el `saldo` de la tercera en la respuesta cuando es `201`
 
-> Decisión D1.
+> Decisión D1. Propuesta A (2026-12-06): sin cambio de resultado en ninguna fila; con la regla A la última fila sigue siendo el primer valor entero de centavos que se rechaza (−0,51), y el −0,50 exacto se prueba en CA-RF37-33.
 
 ### CA-RF37-35 — Con saldo exactamente 0,50, la deuda no está «ya saldada»
 
@@ -1489,7 +1508,7 @@ El de 6.2.1: usuario A con sesión, «hoy» es el 2026-11-27 (UTC, sin `X-Zona-H
 - **Cuando** A elimina el abono de 0,50 de la primera y, aparte, el de 0,49 de la segunda
 - **Entonces** la primera responde `204` y queda `saldada` `false` con `saldo` 0,5 (hoy no se reabre por error); la segunda responde `204` y **sigue** `saldada` `true` (el saldo restante, 0,49, es menor que 0,5); y, sobre la primera en su estado inicial, eliminar el abono de 0,20 responde `204` y la deuda **sigue** `saldada` `true` (saldo restante 0,20)
 
-> Decisiones D1 y D4 de 6.2.1.
+> Decisiones D1 y D4 de 6.2.1. Propuesta A (2026-12-06): ninguna fila cambia de resultado. Con la regla A una deuda saldada puede quedar con saldo en [−0,5; 0,5) (p. ej. −0,5 exacto, CA-RF37-33); eliminar un abono se decide igual: se reabre solo si el saldo restante es `≥ 0,5`.
 
 ### CA-RF37-37 — Lo devuelto no se redondea
 
@@ -1498,6 +1517,64 @@ El de 6.2.1: usuario A con sesión, «hoy» es el 2026-11-27 (UTC, sin `X-Zona-H
 - **Entonces** responde `201` con `deuda.saldada` `false` y `saldo` igual a 12,3456789 con tolerancia de 1e-9 (`toBeCloseTo(12.3456789, 9)`): el saldo trae más de 6 decimales, así que no está redondeado a millonésimas; `intereses` es 12,3456789 con la misma tolerancia, `prestado` 1000 y `abonado` 1000; lo mismo en `GET /deudas`
 
 > Decisión D1: el redondeo a millonésimas solo se usa para decidir; no cambia ninguna cifra devuelta (RNF-11). Hoy ya se cumple; el criterio impide que el arreglo cambie la respuesta. No fija el orden de las operaciones de coma flotante.
+
+### CA-RF37-38 — Un abono que dejaría el saldo por debajo de −0,50 se rechaza
+
+> **Agregado por propuesta A (2026-12-06).** Es el rechazo que antes cubría CA-RF37-33, ahora a partir del primer valor menor que −0,5.
+
+- **Dado** una deuda de A con cada uno de estos préstamos, a la que se le intenta registrar el abono que indica la fila
+
+  | Préstamo | Abono | Saldo que quedaría | Hoy |
+  |---|---|---|---|
+  | 0,50 | 1,01 | −0,51 | ya pasa |
+  | 1.000,20 | 1.000,71 | −0,51 | ya pasa |
+  | 1.023,63 | 1.024,14 | −0,51 | ya pasa |
+  | 999.999.999,20 | 999.999.999,71 | −0,51 | ya pasa (límite de D1) |
+  | 500.000 | 500.001 | −1 | ya pasa |
+
+- **Cuando** A envía ese abono
+- **Entonces** responde `409` con `code` `ABONO_EXCEDE_SALDO` y la `action` de CA-RF37-08; no se guarda nada y la deuda sigue activa con su saldo anterior
+- **Y**, sobre una deuda con préstamo de 0,50 y un abono de 1,00 que la dejó en −0,50 (CA-RF37-33, saldada), un abono nuevo de 0,01 responde `409` `DEUDA_SALDADA` y no se guarda nada
+
+> Decisión D1 con el cambio por propuesta A. Con abonos de centavos no existe un valor menor que −0,5 que la coma flotante deje por encima (el ruido es mucho menor que un centavo), por eso las filas «ya pasan»: protegen que el arreglo de CA-RF37-33 no deje de rechazar los abonos que de verdad se pasan. La última frase falla hoy porque el abono de 1,00 se rechaza.
+
+### CA-RF37-39 — El borde del redondeo a millonésimas, con interés por tasa
+
+> **Agregado por propuesta A (2026-12-06), a pedido de la revisión.** Fija la ventana de decisión de D1 con valores que la API sí puede producir (los abonos tienen 2 decimales, pero la tasa admite 10).
+
+- **Dado** una deuda de A con `TASA` y un préstamo de 1000 del 2026-10-10, y «hoy» 2026-11-27 (un mes cumplido: el interés es 1000 × la tasa), a la que se le registra el abono que indica la fila (con fecha `2026-11-15`)
+
+  | Tasa | Interés | Abono | Saldo que quedaría | Resultado | Hoy |
+  |---|---|---|---|---|---|
+  | `0,0004999996` | 0,4999996 | 1001 | −0,5000004 | `201`, `saldada` `true` (se acepta) | falla (hoy se rechaza) |
+  | `0,0004999994` | 0,4999994 | 1001 | −0,5000006 | `409` `ABONO_EXCEDE_SALDO`, no se guarda nada | ya pasa |
+  | `0,0004999996` | 0,4999996 | 1000 | 0,4999996 | `201`, `saldada` `false` (queda activa) | falla (hoy se salda) |
+  | `0,0004999994` | 0,4999994 | 1000 | 0,4999994 | `201`, `saldada` `true` | ya pasa |
+
+- **Cuando** A registra el abono
+- **Entonces** el resultado de la columna indicada; cuando es `201`, el `saldo` de la respuesta es el de la columna, sin redondear (`toBeCloseTo(valor, 6)`)
+
+> Decisión D1 (ventana con `Math.round`). Verificado en Node con el cálculo del servicio (`préstamo + interés − abonado`): −0,5000003999999763 → r = −500000 (acepta); −0,5000006000000212 → r = −500001 (rechaza); 0,49999960000002375 → r = 500000 (activa); 0,4999993999999788 → r = 499999 (saldada).
+
+### CA-RF37-40 — `GET /deudas` tras un abono que deja −0,50: saldada, sin sumar al total adeudado
+
+> **Agregado por propuesta A (2026-12-06), a pedido de la revisión.**
+
+- **Dado** una deuda de A con un préstamo de 0,50 a la que A registra un abono de 1,00 (saldo −0,50, CA-RF37-33)
+- **Cuando** A consulta `GET /deudas`
+- **Entonces** la deuda sale con `saldada` `true` y `saldo` −0,5 (`toBeCloseTo(-0.5, 6)`, sin redondear) y **no suma** al `totalAdeudado`, que vale 0 (solo suman los saldos positivos)
+
+> Decisión D1 con el cambio por propuesta A. El `totalAdeudado` ya ignora los saldos negativos; el criterio impide que el arreglo lo cambie. Falla hoy porque la API rechaza el abono de 1,00.
+
+### CA-RF37-41 — Eliminar el abono que dejó la deuda en −0,50 la reabre con saldo 0,50
+
+> **Agregado por propuesta A (2026-12-06), a pedido de la revisión.** Complementa CA-RF37-36 (la regla de reapertura no cambia: se reabre si el saldo restante es ≥ 0,5).
+
+- **Dado** una deuda de A con un préstamo de 0,50 y un abono de 1,00 que la dejó saldada con saldo −0,50: (a) registrado por la API (CA-RF37-33) y (b) guardado así en la base con `saldada` `true`
+- **Cuando** A elimina ese abono
+- **Entonces** responde `204`, la deuda queda `saldada` `false` y `GET /deudas` trae `saldo` 0,5 (`toBeCloseTo(0.5, 6)`) y `totalAdeudado` 0,5
+
+> Decisión D4 de 6.2.1 con el cambio por propuesta A. El caso (b) ya pasa hoy (no regresión); el (a) falla hoy porque la API rechaza el abono de 1,00.
 
 ---
 
@@ -1546,8 +1623,8 @@ Escenario: deuda de A con «Juan Pérez», sin interés, con un préstamo de 500
 
 ## Índice de criterios del paquete 6.2.4
 
-- **RF-37:** CA-RF37-32 a CA-RF37-37.
+- **RF-37:** CA-RF37-32 a CA-RF37-41 (del 38 al 41 agregados por propuesta A).
 - **RF-35:** CA-RF35-07 a CA-RF35-10.
-- **Total:** 10 criterios.
-- **Criterios aprobados que cambian:** ninguno (D4).
+- **Total:** 14 criterios.
+- **Criterios aprobados que cambian:** ninguno (D4) hasta la propuesta A (2026-12-06), que cambia CA-RF37-33 y CA-RF37-29 de 6.2.1 y agrega CA-RF37-38 a CA-RF37-41.
 - **Pendiente de decisión del desarrollador:** D1 a D4; el límite de montos de D1 (garantizado hasta mil millones) y la numeración (los criterios de la carrera van como `CA-RF35-xx`, «Agregar montos a un préstamo existente», no como `CA-RF34-xx`).
