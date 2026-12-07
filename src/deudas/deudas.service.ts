@@ -49,7 +49,10 @@ const estaPagado = (saldo: number) => paraDecidir(saldo) < TOLERANCIA_SALDO;
  */
 const excedeElSaldo = (saldo: number) => paraDecidir(saldo) < -TOLERANCIA_SALDO;
 
-/** Tope de reinicios de un préstamo que encuentra su deuda saldada o eliminada en su turno: cada uno exige que otra petición avance. */
+/**
+ * Tope de reinicios de un préstamo que pierde la creación de la deuda frente a otro o la encuentra saldada o eliminada
+ * en su turno: cada uno exige que otra petición avance.
+ */
 const MAX_INTENTOS_PRESTAMO = 5;
 
 /** La fila de una deuda se identifica por su id canónico: la ruta admite el id en mayúsculas. */
@@ -143,7 +146,7 @@ export class DeudasService {
   async registrarPrestamo(usuarioId: string, dto: RegistrarPrestamoDto): Promise<PrestamoRegistradoRespuestaDto> {
     const usuario = new Types.ObjectId(usuarioId);
     for (let intento = 0; intento < MAX_INTENTOS_PRESTAMO; intento++) {
-      const registrado = await this.intentarPrestamo(usuario, dto, intento > 0);
+      const registrado = await this.intentarPrestamo(usuario, dto);
       if (registrado) return registrado;
     }
     throw conCodigo('DEUDA_REGISTRO_SIMULTANEO', new ConflictException(MENSAJES.registroSimultaneo));
@@ -151,23 +154,20 @@ export class DeudasService {
 
   /**
    * Un intento de registrar el préstamo; `null` si debe repetirse la búsqueda desde cero (la deuda se saldó o la
-   * eliminaron mientras esperaba su turno, o, en un reintento, otro préstamo abrió antes la deuda nueva).
+   * eliminaron mientras esperaba su turno, o otro préstamo abrió antes la deuda nueva).
    */
   private async intentarPrestamo(
     usuario: Types.ObjectId,
     dto: RegistrarPrestamoDto,
-    esReintento: boolean,
   ): Promise<PrestamoRegistradoRespuestaDto | null> {
     const existente = await this.deudas
       .findOne({ usuarioId: usuario, acreedor: dto.acreedor, saldada: false })
       .collation(INTERCALACION_ACREEDOR);
-    // La deuda nueva no hace fila: dos creaciones simultáneas las frena el índice único (409).
+    // La deuda nueva no hace fila: de dos creaciones simultáneas el índice único deja una; la otra busca esa deuda y se
+    // suma a ella (CA-RF35-05).
     if (!existente) {
       const nueva = await this.crearDeuda(usuario, dto);
-      if (nueva) return this.guardarPrestamo(nueva, dto, true);
-      // En un reintento el préstamo ya perdió su deuda por un cruce: se busca la que abrió el otro.
-      if (esReintento) return null;
-      throw conCodigo('DEUDA_REGISTRO_SIMULTANEO', new ConflictException(MENSAJES.registroSimultaneo));
+      return nueva ? this.guardarPrestamo(nueva, dto, true) : null;
     }
     // La deuda se vuelve a leer en el turno: el interés se compara con ella tal como está entonces (6.2.4, D3).
     return this.enFila(existente.id, async () => {

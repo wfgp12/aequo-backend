@@ -37,7 +37,7 @@ export class DeudasController {
   @ApiConflictResponse({
     type: ErrorConflictoDto,
     description:
-      'La deuda activa con esa persona tiene otro interés (`Ya tienes una deuda activa con esa persona con otro interés: no indiques el interés o envía el mismo`) u otra petición la está creando a la vez (`Ya se está registrando un préstamo de esa persona: vuelve a intentarlo`).',
+      'La deuda activa con esa persona tiene otro interés (`Ya tienes una deuda activa con esa persona con otro interés: no indiques el interés o envía el mismo`) o, como último recurso, el préstamo no pudo ubicarse tras varios reintentos porque otras peticiones simultáneas crearon, saldaron o eliminaron la deuda una y otra vez (`Ya se está registrando un préstamo de esa persona: vuelve a intentarlo`). Dos préstamos simultáneos del mismo acreedor no dan `DEUDA_REGISTRO_SIMULTANEO`: se suman a la misma deuda (con el 409 de interés distinto si no coincide).',
   })
   @Idempotente()
   @ApiOperation({
@@ -48,6 +48,7 @@ Registra dinero que le prestaron al usuario (RF-34, RF-35, RF-36, CU-19). **Requ
 **A qué deuda va**
 - Si el usuario tiene una deuda **activa** con ese \`acreedor\` (sin distinguir mayúsculas; las tildes sí cuentan) el monto se **suma** a ella y \`deudaCreada\` es \`false\`; la deuda conserva el nombre como se escribió la primera vez.
 - Si no, se **crea** la deuda y \`deudaCreada\` es \`true\`. Una deuda saldada no recibe montos: se crea otra y la saldada queda como historial.
+- **Préstamos simultáneos:** si dos peticiones del mismo acreedor intentan crear la deuda a la vez, solo una la crea (\`deudaCreada\` \`true\`); la otra vuelve a buscarla y se **suma** a ella con las mismas reglas (incluido el \`409\` de interés distinto), respondiendo \`201\` con \`deudaCreada\` \`false\`. Solo si tras varios reintentos no logra ubicarse responde \`409\` \`DEUDA_REGISTRO_SIMULTANEO\` (último recurso) y no se guarda nada.
 
 **Interés (uno por deuda)**
 - \`SIN_INTERES\` (por defecto): \`valorInteres\` 0 u omitido.
