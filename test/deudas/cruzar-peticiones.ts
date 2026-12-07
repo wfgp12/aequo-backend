@@ -1,6 +1,9 @@
 import { once } from 'node:events';
 import type request from 'supertest';
-import type { ColeccionEnMemoria, Operacion } from '../comun/coleccion-memoria.js';
+import type {
+  ColeccionEnMemoria,
+  Operacion,
+} from '../comun/coleccion-memoria.js';
 import type { EntornoDeudas } from './arnes-deudas.js';
 
 /** Vueltas del bucle de eventos sin ninguna operación en la base para dar a una petición por detenida (esperando). */
@@ -32,8 +35,15 @@ export async function lanzar(e: EntornoDeudas, peticion: () => request.Test) {
 }
 
 /** Cede el turno hasta que `listo` sea cierto o la base lleve un rato sin operaciones (nadie avanza). */
-export async function esperarHasta(operaciones: () => number, listo: () => boolean) {
-  for (let total = 0, quietas = 0; !listo() && quietas < VUELTAS_QUIETAS && total < VUELTAS_MAXIMAS; total++) {
+export async function esperarHasta(
+  operaciones: () => number,
+  listo: () => boolean,
+) {
+  for (
+    let total = 0, quietas = 0;
+    !listo() && quietas < VUELTAS_QUIETAS && total < VUELTAS_MAXIMAS;
+    total++
+  ) {
     const antes = operaciones();
     await vuelta();
     quietas = operaciones() === antes ? quietas + 1 : 0;
@@ -51,6 +61,26 @@ export async function cruzar(
   primera: () => request.Test,
   segunda: () => request.Test,
 ) {
+  const [respuestaPrimera, respuestaSegunda] = await cruzarVarias(
+    e,
+    punto,
+    primera,
+    [segunda],
+  );
+  return [respuestaPrimera, respuestaSegunda] as const;
+}
+
+/**
+ * Como `cruzar`, pero con varias peticiones mientras la primera está detenida: se lanzan en el orden dado (cada una
+ * llega al servidor antes de lanzar la siguiente) y la primera se suelta cuando todas respondieron o ya no avanzan.
+ * Devuelve las respuestas de la primera y luego las de cada una de `segundas`, en ese orden.
+ */
+export async function cruzarVarias(
+  e: EntornoDeudas,
+  punto: { coleccion: ColeccionEnMemoria; operacion: Operacion },
+  primera: () => request.Test,
+  segundas: (() => request.Test)[],
+) {
   let operaciones = 0;
   let detenida = false;
   let soltar!: () => void;
@@ -60,7 +90,12 @@ export async function cruzar(
   for (const coleccion of [e.deudas, e.transacciones]) {
     coleccion.alOperar = async (operacion) => {
       operaciones++;
-      if (detenida || coleccion !== punto.coleccion || operacion !== punto.operacion) return;
+      if (
+        detenida ||
+        coleccion !== punto.coleccion ||
+        operacion !== punto.operacion
+      )
+        return;
       detenida = true;
       avisar();
       await compuerta;
@@ -71,20 +106,25 @@ export async function cruzar(
   const respuestaPrimera = primera().then((r) => r);
   await Promise.race([enElPunto, respuestaPrimera]);
 
-  let lanzada: Awaited<ReturnType<typeof lanzar>>;
+  const lanzadas: Awaited<ReturnType<typeof lanzar>>[] = [];
   try {
-    lanzada = await lanzar(e, segunda);
+    for (const segunda of segundas) lanzadas.push(await lanzar(e, segunda));
     await esperarHasta(
       () => operaciones,
-      () => lanzada.termino,
+      () => lanzadas.every((lanzada) => lanzada.termino),
     );
   } finally {
-    // También si la segunda falla: la primera no puede quedar detenida.
+    // También si una de las otras falla: la primera no puede quedar detenida.
     soltar();
   }
 
-  const respuestas = await Promise.all([respuestaPrimera, lanzada.respuesta]);
+  const respuestas = await Promise.all([
+    respuestaPrimera,
+    ...lanzadas.map((lanzada) => lanzada.respuesta),
+  ]);
   // Si la primera nunca pasa por ese punto, la prueba no estaría cruzando nada: que se note.
-  expect(detenida, 'la primera petición no pasó por el punto de cruce').toBe(true);
+  expect(detenida, 'la primera petición no pasó por el punto de cruce').toBe(
+    true,
+  );
   return respuestas;
 }

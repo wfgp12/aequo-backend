@@ -32,11 +32,28 @@ const MENSAJES = {
   deudaActivaExistente: 'Ya tienes otra deuda activa con esa persona: no se puede reabrir esta',
 };
 
-/** Medio peso: lo que la pantalla muestra como $0 al redondear al peso (6.2.1, D1). El saldo no se redondea. */
-const TOLERANCIA_SALDO = 0.5;
-/** Saldo que se da por pagado: menos de medio peso por debajo o por encima de cero. */
-const estaPagado = (saldo: number) => saldo < TOLERANCIA_SALDO;
-const excedeElSaldo = (saldo: number) => saldo <= -TOLERANCIA_SALDO;
+/** Cuántas unidades de decisión caben en un peso: el saldo se compara en millonésimas de peso (6.2.4, D1). */
+const UNIDADES_POR_PESO = 1e6;
+/** Medio peso: lo que la pantalla muestra como $0 al redondear al peso (6.2.1, D1), en esas unidades. */
+const TOLERANCIA_SALDO = 0.5 * UNIDADES_POR_PESO;
+/**
+ * Saldo en millonésimas de peso, solo para decidir: absorbe el ruido de la coma flotante (garantizado hasta mil millones
+ * de pesos). Lo que devuelve la API sigue sin redondear (RNF-11).
+ */
+const paraDecidir = (saldo: number) => Math.round(saldo * UNIDADES_POR_PESO);
+/** Saldo que se da por pagado: menor que medio peso (un saldo de −0,5 a 0,5 sin incluir 0,5, tras un abono válido). */
+const estaPagado = (saldo: number) => paraDecidir(saldo) < TOLERANCIA_SALDO;
+/**
+ * Abono que se pasa del saldo: lo deja por debajo de −0,5. El −0,5 exacto se acepta y salda (6.2.4, regla A): así una
+ * deuda con saldo `x,5` se cierra con pesos enteros.
+ */
+const excedeElSaldo = (saldo: number) => paraDecidir(saldo) < -TOLERANCIA_SALDO;
+
+/**
+ * Tope de reinicios de un préstamo que pierde la creación de la deuda frente a otro o la encuentra saldada o eliminada
+ * en su turno: cada uno exige que otra petición avance.
+ */
+const MAX_INTENTOS_PRESTAMO = 5;
 
 /** La fila de una deuda se identifica por su id canónico: la ruta admite el id en mayúsculas. */
 const claveDeFila = (deudaId: string) => new Types.ObjectId(deudaId).toString();
@@ -128,17 +145,37 @@ export class DeudasService {
   /** Suma el préstamo a la deuda activa de ese acreedor o, si no hay, la crea (una saldada no recibe montos). */
   async registrarPrestamo(usuarioId: string, dto: RegistrarPrestamoDto): Promise<PrestamoRegistradoRespuestaDto> {
     const usuario = new Types.ObjectId(usuarioId);
+    for (let intento = 0; intento < MAX_INTENTOS_PRESTAMO; intento++) {
+      const registrado = await this.intentarPrestamo(usuario, dto);
+      if (registrado) return registrado;
+    }
+    throw conCodigo('DEUDA_REGISTRO_SIMULTANEO', new ConflictException(MENSAJES.registroSimultaneo));
+  }
+
+  /**
+   * Un intento de registrar el préstamo; `null` si debe repetirse la búsqueda desde cero (la deuda se saldó o la
+   * eliminaron mientras esperaba su turno, o otro préstamo abrió antes la deuda nueva).
+   */
+  private async intentarPrestamo(
+    usuario: Types.ObjectId,
+    dto: RegistrarPrestamoDto,
+  ): Promise<PrestamoRegistradoRespuestaDto | null> {
     const existente = await this.deudas
       .findOne({ usuarioId: usuario, acreedor: dto.acreedor, saldada: false })
       .collation(INTERCALACION_ACREEDOR);
-    // La deuda nueva no hace fila: dos creaciones simultáneas las frena el índice único (409).
-    if (!existente) return this.guardarPrestamo(await this.crearDeuda(usuario, dto), dto, true);
-    exigirMismoInteres(existente, dto);
-    const registrado = await this.enFila(existente.id, async () =>
-      (await this.deudas.exists({ _id: existente._id })) ? this.guardarPrestamo(existente, dto, false) : null,
-    );
-    // Si la eliminaron mientras esperaba el turno, se empieza de nuevo (fuera de la fila).
-    return registrado ?? this.registrarPrestamo(usuarioId, dto);
+    // La deuda nueva no hace fila: de dos creaciones simultáneas el índice único deja una; la otra busca esa deuda y se
+    // suma a ella (CA-RF35-05).
+    if (!existente) {
+      const nueva = await this.crearDeuda(usuario, dto);
+      return nueva ? this.guardarPrestamo(nueva, dto, true) : null;
+    }
+    // La deuda se vuelve a leer en el turno: el interés se compara con ella tal como está entonces (6.2.4, D3).
+    return this.enFila(existente.id, async () => {
+      const deuda = await this.deudas.findOne({ _id: existente._id, usuarioId: usuario });
+      if (!deuda || deuda.saldada) return null;
+      exigirMismoInteres(deuda, dto);
+      return this.guardarPrestamo(deuda, dto, false);
+    });
   }
 
   /** Guarda la transacción del préstamo; si falla y la deuda se acababa de crear, intenta deshacerla. */
@@ -364,13 +401,15 @@ export class DeudasService {
     if (abono) throw conCodigo('DEUDA_CON_ABONOS', new ConflictException(MENSAJES.conAbonos));
   }
 
-  /** El índice único de la deuda activa frena las carreras: su error de clave duplicada (11000) es un 409. */
-  private async crearDeuda(usuarioId: Types.ObjectId, { acreedor, tipoInteres, valorInteres }: RegistrarPrestamoDto) {
+  /** El índice único de la deuda activa frena las carreras: su error de clave duplicada (11000) devuelve `null`. */
+  private async crearDeuda(
+    usuarioId: Types.ObjectId,
+    { acreedor, tipoInteres, valorInteres }: RegistrarPrestamoDto,
+  ): Promise<DeudaDocument | null> {
     try {
       return await this.deudas.create({ usuarioId, acreedor, tipoInteres, valorInteres });
     } catch (error) {
-      if (esClaveDuplicada(error))
-        throw conCodigo('DEUDA_REGISTRO_SIMULTANEO', new ConflictException(MENSAJES.registroSimultaneo));
+      if (esClaveDuplicada(error)) return null;
       throw error;
     }
   }

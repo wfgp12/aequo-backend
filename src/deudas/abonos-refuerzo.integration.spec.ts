@@ -25,15 +25,16 @@ describe('Abonos: refuerzo de fronteras, estado de la deuda y orden (integració
       expect(guardada(deudaId).saldada).toBe(false);
     });
 
-    it('un abono que dejaría exactamente −0,5 responde 409 ABONO_EXCEDE_SALDO y no guarda nada', async () => {
+    // Cambio por propuesta A (2026-12-06): antes esperaba 409 ABONO_EXCEDE_SALDO; −0,5 exacto ahora se acepta y salda.
+    it('un abono que dejaría exactamente −0,5 responde 201 con saldo −0,5 y salda la deuda', async () => {
       const deudaId = await deudaCon();
-      const antes = e.foto();
 
       const { status, body } = await e.abonar(deudaId, e.abonoBase({ monto: 500000.5 }));
 
-      expect(status).toBe(409);
-      expect(body).toMatchObject({ statusCode: 409, message: MENSAJES.abonoExcedeSaldo });
-      expect(e.foto()).toEqual(antes);
+      expect(status).toBe(201);
+      expect(body.deuda.saldo).toBe(-0.5);
+      expect(body.deuda.saldada).toBe(true);
+      expect(guardada(deudaId).saldada).toBe(true);
     });
   });
 
