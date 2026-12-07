@@ -31,7 +31,7 @@ export class DeudaRespuestaDto {
     type: Boolean,
     example: false,
     description:
-      'Si la deuda ya está pagada: un abono la marca saldada cuando deja el saldo en menos de medio peso (0,5) en valor absoluto. Una saldada no recibe préstamos ni abonos nuevos; eliminar el abono que la saldó la reabre.',
+      'Si la deuda ya está pagada: un abono la marca saldada cuando deja el saldo entre −0,5 (incluido) y medio peso (0,5, sin incluir). Una saldada no recibe préstamos ni abonos nuevos; eliminar el abono que la saldó la reabre.',
   })
   saldada: boolean;
 

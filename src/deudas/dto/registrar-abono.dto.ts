@@ -13,7 +13,7 @@ export class RegistrarAbonoDto {
     minimum: 0.01,
     maximum: MONTO_MAXIMO,
     example: 100000,
-    description: `Lo que se paga, en pesos colombianos: mayor que cero, con máximo 2 decimales y como mucho ${MONTO_MAXIMO}. No puede dejar el saldo de la deuda en −0,5 o menos.`,
+    description: `Lo que se paga, en pesos colombianos: mayor que cero, con máximo 2 decimales y como mucho ${MONTO_MAXIMO}. No puede dejar el saldo de la deuda por debajo de −0,5 (−0,5 exacto se acepta y salda la deuda).`,
   })
   @IsNumber({ maxDecimalPlaces: 2 }, { message: 'monto debe ser un número con máximo 2 decimales' })
   @IsPositive({ message: 'monto debe ser mayor que cero' })

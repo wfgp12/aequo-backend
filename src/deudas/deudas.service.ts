@@ -41,9 +41,13 @@ const TOLERANCIA_SALDO = 0.5 * UNIDADES_POR_PESO;
  * de pesos). Lo que devuelve la API sigue sin redondear (RNF-11).
  */
 const paraDecidir = (saldo: number) => Math.round(saldo * UNIDADES_POR_PESO);
-/** Saldo que se da por pagado: menos de medio peso por debajo o por encima de cero. */
+/** Saldo que se da por pagado: menor que medio peso (un saldo de −0,5 a 0,5 sin incluir 0,5, tras un abono válido). */
 const estaPagado = (saldo: number) => paraDecidir(saldo) < TOLERANCIA_SALDO;
-const excedeElSaldo = (saldo: number) => paraDecidir(saldo) <= -TOLERANCIA_SALDO;
+/**
+ * Abono que se pasa del saldo: lo deja por debajo de −0,5. El −0,5 exacto se acepta y salda (6.2.4, regla A): así una
+ * deuda con saldo `x,5` se cierra con pesos enteros.
+ */
+const excedeElSaldo = (saldo: number) => paraDecidir(saldo) < -TOLERANCIA_SALDO;
 
 /** Tope de reinicios de un préstamo que encuentra su deuda saldada o eliminada en su turno: cada uno exige que otra petición avance. */
 const MAX_INTENTOS_PRESTAMO = 5;

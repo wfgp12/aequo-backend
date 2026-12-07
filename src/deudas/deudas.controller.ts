@@ -153,7 +153,7 @@ Elimina un préstamo propio de una deuda propia. **Requiere sesión:** header \`
   @ApiConflictResponse({
     type: ErrorConflictoDto,
     description:
-      'La deuda ya está saldada (`La deuda ya está saldada`, `DEUDA_SALDADA`) o el abono dejaría el saldo en −0,5 o menos (`El abono supera el saldo de la deuda`, `ABONO_EXCEDE_SALDO`). No se guarda nada.',
+      'La deuda ya está saldada (`La deuda ya está saldada`, `DEUDA_SALDADA`) o el abono dejaría el saldo por debajo de −0,5 (`El abono supera el saldo de la deuda`, `ABONO_EXCEDE_SALDO`). No se guarda nada.',
   })
   @Idempotente()
   @ApiZonaHoraria()
@@ -173,9 +173,9 @@ Registra un pago a una deuda propia (RF-37, CU-20). **Requiere sesión:** header
 - **Hoy** es el día en la zona del header opcional \`X-Zona-Horaria\` (sin él, UTC; un nombre inválido responde \`400\`) y decide hasta qué día corre el interés. Un abono con fecha futura cuenta de inmediato.
 
 **Cuándo queda saldada: tolerancia de medio peso (0,5)**
-- Sea \`s\` el saldo que deja el abono. Si \`−0,5 < s < 0,5\` la deuda queda \`saldada\` (el \`saldo\` de la respuesta no se redondea ni se ajusta el abono). Es lo que la pantalla muestra como $0 al redondear al peso.
+- Sea \`s\` el saldo que deja el abono. Si \`−0,5 ≤ s < 0,5\` la deuda queda \`saldada\` (el \`saldo\` de la respuesta no se redondea ni se ajusta el abono). Es lo que la pantalla muestra como $0 al redondear al peso; con el −0,5 incluido, una deuda con saldo \`x,5\` se cierra con pesos enteros. Estas comparaciones usan \`s\` redondeado a millonésimas de peso (absorbe el ruido de la coma flotante); lo devuelto no se redondea.
 - Si \`s ≥ 0,5\` la deuda sigue activa.
-- Si \`s ≤ −0,5\` el abono se rechaza (\`409\` \`ABONO_EXCEDE_SALDO\`): no se guarda nada.
+- Si \`s < −0,5\` el abono se rechaza (\`409\` \`ABONO_EXCEDE_SALDO\`): no se guarda nada.
 - Abonar a una deuda \`saldada\`, o cuyo saldo actual ya es menor que 0,5, responde \`409\` \`DEUDA_SALDADA\`. El orden de las comprobaciones es: cuerpo (\`400\`), deuda (\`404\`), saldada (\`409\`), exceso (\`409\`).
 
 **Otras reglas**
