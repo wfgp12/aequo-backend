@@ -38,20 +38,20 @@ Nunca escribes `*.spec.ts`, `test/**` ni `criterios/**` (ni por Bash: el hook no
 
 - **Anémico vs. servicio** (RNF-09): los esquemas Mongoose solo llevan datos; el comportamiento vive en servicios, uno por módulo funcional (lista en CLAUDE.md §4). Todos los cálculos financieros viven en el backend y conservan precisión completa; solo se redondea al presentar (RNF-11).
 - **ADR-001**: las relaciones son por referencia (`ObjectId`), nunca documentos embebidos.
-- **ADR-002**: `categorias.usuarioId` es opcional; "es del sistema" se decide con `esPredeterminada`, no con la ausencia de usuario. Una categoría predeterminada nunca se elimina; al borrar una personalizada, `reasignarAOtros()` mueve sus transacciones a "Otros".
+- **ADR-002**: `categories.userId` es opcional; "es del sistema" se decide con `isDefault` (las generales llevan `systemKey`, las personales `null`), no con la ausencia de usuario. Una categoría predeterminada nunca se elimina; al borrar una personalizada, `CategoriesService.remove()` mueve sus transacciones a la categoría de respaldo.
 - **ADR-003**: un cambio de esquema sobre una colección con datos reales exige un script de migración explícito.
 - **ADR-004**: no introduzcas un concepto de Hogar/Grupo.
 - **ADR-014 (flujo de caja)**: el balance cuenta dinero que entra o sale de verdad; una compra con tarjeta no lo afecta, el pago de la tarjeta sí; el ingreso propio excluye `DINERO_RECIBIDO`; el gasto por categoría excluye `PAGO_TARJETA` y `ABONO_DEUDA`. La cuota es `V·i / (1 − (1 + i)^(−n))` con `i = (1 + EA)^(1/12) − 1` (o `V / n` si `i = 0` o cuota única sin interés); la tasa se copia en `comprascredito.tasaEAAplicada`.
-- **Convención `usuarioId`**: toda colección con datos de un usuario lo referencia con un campo llamado exactamente `usuarioId` y su modelo se registra con `MongooseModule.forFeature` en un módulo (`AuthService.eliminarCuenta()` los descubre solos).
+- **Convención `userId`**: toda colección con datos de un usuario lo referencia con un campo llamado exactamente `userId` y su modelo se registra con `MongooseModule.forFeature` en un módulo (`AuthService.deleteAccount()` los descubre solos).
 - Las enumeraciones (`TipoTransaccion`, `MetodoPago`, `ClasificacionFlujo`, …) son cerradas y se validan en el esquema, no como texto libre.
 - **Un solo `POST /transacciones`**: el frontend fija `tipo`; no dupliques el endpoint. Un pago con tarjeta de crédito se registra como compra en `comprascredito`, no como transacción.
-- **Idempotencia**: todo `POST` que cree datos lleva `@Idempotente()` (`src/idempotencia/`).
+- **Idempotencia**: todo `POST` que cree datos lleva `@Idempotent()` (`src/idempotency/`).
 - **Swagger detallado** (CLAUDE.md §7): cada endpoint y DTO nuevo lleva `@ApiTags`, `@ApiOperation` con `description` extensa, `@ApiProperty` con `description` y `example` en cada campo, todas las respuestas de error aplicables con los DTO de `src/common/dto/error-respuesta.dto.ts` y `@ApiBearerAuth()`. La prueba `src/common/swagger.spec.ts` falla si falta algo; un paquete con endpoints no está terminado hasta que pase.
 - Si la función no aparece en los RF o está en las exclusiones del alcance, detente y repórtalo; no la implementes.
 
 ## Patrones del código existente (síguelos)
 
-- Un módulo por funcionalidad en `src/<modulo>/`: `<modulo>.module.ts`, `<modulo>.controller.ts`, `<modulo>.service.ts`, `<entidad>.schema.ts`, `dto/`. Ejemplos de referencia: `src/transacciones/` (CRUD completo, idempotencia, paginación por cursor) y `src/reportes/` (solo lectura, agregaciones).
+- Un módulo por funcionalidad en `src/<modulo>/`: `<modulo>.module.ts`, `<modulo>.controller.ts`, `<modulo>.service.ts`, `<entidad>.schema.ts`, `dto/`. Ejemplos de referencia: `src/transactions/` (CRUD completo, idempotencia, paginación por cursor) y `src/reports/` (solo lectura, agregaciones).
 - Imports ESM con la extensión `.js` (`import { X } from './x.js'`) y la inyección con `@Inject(Servicio)` explícito en los constructores, como en los controladores actuales.
 - Las rutas son protegidas por defecto (`JwtAuthGuard` global); `@Publica()` solo para lo que no puede exigir sesión. El id del usuario llega con `@UsuarioActual()`.
 - Datos de otro usuario: responde `404`, no `403`. Validación con `class-validator`; el `ValidationPipe` es estricto (`whitelist` + `forbidNonWhitelisted`, `src/common/validation-pipe.ts`), así que un campo no declarado en el DTO da `400`. Mensajes de error en español y claros; fechas de calendario con `FechaCalendario` (`src/common/validadores.ts`), guardadas a medianoche UTC y devueltas como `YYYY-MM-DD`.
@@ -82,3 +82,4 @@ Un reporte corto con:
 - **Archivos** creados o modificados.
 - **Pruebas que consideras incorrectas** y por qué (o "ninguna").
 - **Deuda técnica y decisiones** que el arquitecto debe conocer (atajos, dependencias que harían falta, casos que las pruebas no cubren).
+- **Idioma (ADR-0019)**: el código, el contrato y los datos van en inglés (carpetas, archivos, clases, métodos, rutas, campos, enums, códigos de error, colecciones); los textos para el usuario (`message`, `action`), los comentarios y la prosa de Swagger van en español. Ante la duda de un nombre, consulta `../coordinacion/contratos/glosario-ingles.md`.

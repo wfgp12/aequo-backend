@@ -1,12 +1,12 @@
-export const BASE_DE_DATOS = 'aequo';
+export const DATABASE_NAME = 'aequo';
 
-interface MongoConexion {
-  usuario: string;
-  clave: string;
+interface MongoConnection {
+  user: string;
+  password: string;
   host: string;
 }
 
 /** Arma la URI de Atlas; usuario y clave se codifican, así que pueden tener caracteres especiales. */
-export function construirMongoUri({ usuario, clave, host }: MongoConexion): string {
-  return `mongodb+srv://${encodeURIComponent(usuario)}:${encodeURIComponent(clave)}@${host}/${BASE_DE_DATOS}?retryWrites=true&w=majority`;
+export function buildMongoUri({ user, password, host }: MongoConnection): string {
+  return `mongodb+srv://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}/${DATABASE_NAME}?retryWrites=true&w=majority`;
 }

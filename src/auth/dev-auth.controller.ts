@@ -6,13 +6,13 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { ErrorInternoDto, ErrorNoEncontradoDto } from '../common/dto/error-respuesta.dto.js';
+import { InternalErrorDto, NotFoundErrorDto } from '../common/dto/error-response.dto.js';
 import { AuthService } from './auth.service.js';
-import { Publica } from './decoradores.js';
-import { LoginRespuestaDto } from './dto/login-respuesta.dto.js';
+import { Public } from './decorators.js';
+import { LoginResponseDto } from './dto/login-response.dto.js';
 
-@Publica()
-@ApiTags('desarrollo')
+@Public()
+@ApiTags('development')
 @Controller('auth')
 export class DevAuthController {
   constructor(@Inject(AuthService) private readonly auth: AuthService) {}
@@ -27,22 +27,22 @@ export class DevAuthController {
 - La ruta únicamente se registra si el backend corre con \`NODE_ENV=development\` **y** \`DEV_SESSION_ENABLED=true\`. En cualquier otro caso (por ejemplo producción) no existe y responde \`404\`, aunque la bandera esté activa.
 - No recibe body ni header y no verifica ningún token de Firebase.
 - Abre sesión de un usuario de prueba fijo (\`prueba@aequo.local\`, UID \`dev-session-user\`), que se crea en la base la primera vez, y devuelve la misma respuesta que \`POST /auth/login\`.
-- El usuario de prueba vive en la colección \`usuarios\` de la base a la que apunte el entorno de desarrollo.
+- El usuario de prueba vive en la colección \`users\` de la base a la que apunte el entorno de desarrollo.
 `.trim(),
   })
   @ApiOkResponse({
-    type: LoginRespuestaDto,
+    type: LoginResponseDto,
     description: 'Sesión de prueba iniciada. Misma forma que la respuesta de `POST /auth/login`.',
   })
   @ApiNotFoundResponse({
-    type: ErrorNoEncontradoDto,
+    type: NotFoundErrorDto,
     description: 'La sesión de prueba no está habilitada en este entorno (la ruta no existe). Es lo esperado en producción.',
   })
   @ApiInternalServerErrorResponse({
-    type: ErrorInternoDto,
+    type: InternalErrorDto,
     description: 'Fallo inesperado, por ejemplo MongoDB no disponible.',
   })
-  loginDePrueba(): Promise<LoginRespuestaDto> {
-    return this.auth.loginDePrueba();
+  devLogin(): Promise<LoginResponseDto> {
+    return this.auth.devLogin();
   }
 }

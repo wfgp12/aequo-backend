@@ -32,54 +32,56 @@ Contiene **únicamente el backend**: la API REST que gestiona autenticación, mo
 
 Sistema de 3 capas: Cliente React Native + Expo (web en GitHub Pages; Android e iOS en desarrollo) → API REST NestJS (Render) → MongoDB Atlas. Firebase Authentication (proveedor Google) se usa solo para la verificación inicial de identidad: el backend verifica el ID Token de Firebase con `firebase-admin` una única vez, en el login, y a partir de ahí emite y gestiona su propio JWT de sesión (24h, RNF-01) — Firebase no gestiona la sesión de la app (ver ADR-0007). El usuario se identifica por el **UID de Firebase**, no por el correo (ADR-012), para poder agregar Sign in with Apple más adelante sin migrar datos.
 
-Dentro del backend, las clases de **entidad** (Mongoose) son deliberadamente anémicas — solo datos. Todo el comportamiento vive en clases de **servicio**, una por módulo funcional:
+**Idioma del código (ADR-0019):** el código, el contrato de la API y los datos están en inglés: carpetas, archivos, clases, métodos, rutas, parámetros, campos JSON, valores de enumeraciones, códigos de error, el header `X-Time-Zone`, las colecciones y los campos de MongoDB. Siguen en español los textos para el usuario (`message` y `action` de los errores, las recomendaciones, los nombres de las categorías del sistema), los comentarios y la prosa de la documentación. La tabla oficial es `../coordinacion/contratos/glosario-ingles.md`; los módulos son `auth, users, categories, transactions, reports, savings, cards, debts, idempotency, common, database`.
 
-- `AuthService` — verificarIdToken(idToken), generarJWT(usuario), obtenerPerfil(usuarioId), eliminarCuenta(usuarioId)
-- `TransaccionesService` — crear(dto), listar(filtros), editar(id, dto), eliminar(id), calcularBalancePeriodo(periodo)
-- `CategoriasService` — crear(dto), editar(id, dto), eliminar(id), reasignarAOtros(categoriaId)
-- `ReportesService` — obtenerPorPeriodo(periodo), compararPeriodos(tipo), obtenerEvolucion(rango)
-- `MetasAhorroService` — definirMeta(dto), calcularDisponible(periodo), calcularAcumulado(), generarRecomendaciones()
-- `TarjetasService` — crear(dto), actualizarTasa(id, tasaEA), registrarCompra(dto), calcularCuota(compra), proyectarPagos(tarjetaId), registrarPago(dto)
-- `DeudasService` — registrarPrestamo(dto), registrarAbono(dto), calcularSaldo(deudaId)
-- `PresupuestoService` — definirPresupuesto(dto), registrarObligacion(dto), marcarPagada(id, transaccionId), calcularPendiente(periodo), compararConReal(periodo)
-- `IngresosService` — configurarRecurrente(dto), generarDelMes(periodo), configurarAportes(dto), calcularAportes(periodo)
-- `IndicadoresService` — calcularIndicadores(periodo)
+Dentro del backend, las clases de **entidad** (Mongoose) son deliberadamente anémicas — solo datos. Todo el comportamiento vive en clases de **servicio**, una por módulo funcional (nombres conceptuales; los métodos reales están en el código y en `/api/docs`):
+
+- `AuthService` — verifyIdToken(idToken), generateJwt(user), getProfile(userId), deleteAccount(userId)
+- `TransactionsService` — create(dto), list(filters), update(id, dto), remove(id)
+- `CategoriesService` — create(dto), rename(id, dto), remove(id) (reasigna a la categoría de respaldo), list(), findFallback(type)
+- `ReportsService` — getByPeriod(period), getByCategory(period), comparePeriods(type), getTrend(range)
+- `SavingGoalsService` — create/list/get/update/remove; `SavingsProgressService` — getProgress(period), getCumulative(); `SavingsRecommendationsService` — recomendaciones
+- `CardsService` (tarjetas y cargos), `PurchasesService` (compras y avances), `PaymentsService` (pagos); cálculos puros en `credit-installment.ts` y `card-projection.ts`
+- `DebtsService` — registerLoan(dto), registerPayment(dto), list(), listPayments(debtId), deleteLoan, deletePayment; el saldo lo calcula `calculateDebtBalance` en `debt-balance.ts`
+- `BudgetService` (módulo 7, nombres por definir en su paquete)
+- `IncomesService` (módulo 7, nombres por definir en su paquete)
+- `IndicatorsService` (módulo 7, nombres por definir en su paquete)
 
 Los diagramas de clases, servicios, MER, modelo lógico y secuencias están en el Documento de Diseño Técnico v2.0 (`../docs`).
 
 ## 5. Modelo de datos (MongoDB)
 
-Doce colecciones: `usuarios`, `transacciones`, `categorias`, `metasahorro`, `tarjetas`, `comprascredito`, `cargosrecurrentes`, `deudas`, `presupuestos`, `obligacionesfijas`, `ingresosrecurrentes`, `configuracionaportes` (campos en el modelo lógico del Documento de Diseño Técnico). Reglas de diseño ya decididas (ver ADR completo en `../docs/adr`):
+Doce colecciones: `users`, `transactions`, `categories`, `savinggoals`, `cards`, `creditpurchases`, `recurringcharges`, `debts` y, del módulo 7 (aún sin implementar, nombres finales por fijar en el glosario), presupuestos, obligaciones fijas, ingresos recurrentes y configuración de aportes (campos en el modelo lógico del Documento de Diseño Técnico). Reglas de diseño ya decididas (ver ADR completo en `../docs/adr`):
 
 - **ADR-001:** todas las relaciones se implementan por **referencia** (`ObjectId`), nunca por documentos embebidos.
-- **ADR-002:** `categorias.usuarioId` es **opcional** (`null` permitido) — existen categorías generales del sistema (ej. "Otros") no asociadas a ningún usuario, junto con categorías personales. No inferir "es del sistema" por la ausencia de usuario: usar el campo explícito `esPredeterminada`.
+- **ADR-002:** `categories.userId` es **opcional** (`null` permitido) — existen categorías generales del sistema (ej. "Otros egresos") no asociadas a ningún usuario, junto con categorías personales. No inferir "es del sistema" por la ausencia de usuario: usar el campo explícito `isDefault`. Las generales llevan además `systemKey` (clave estable en inglés para que el cliente las traduzca; `null` en las personales, que el usuario nombra en su idioma).
 - **ADR-003:** todo cambio de esquema sobre una colección con datos reales requiere un script de migración explícito, no solo el cambio en el schema de Mongoose. No aplica retroactivamente antes del primer despliegue con usuarios reales.
 - **ADR-004 (pendiente, no implementar):** el ahorro/gasto compartido entre varios usuarios está fuera del alcance del MVP. No introducir un concepto de "Hogar/Grupo" sin que se pida explícitamente.
 
-**Convención para eliminar la cuenta (RF-04):** toda colección que guarde datos de un usuario lo referencia con un campo llamado exactamente `usuarioId` (`ObjectId`). `AuthService.eliminarCuenta()` descubre solo, entre los modelos registrados, los que declaran ese campo y les borra los documentos del usuario antes de borrar al propio usuario. Una colección con datos de usuario que use otro nombre de campo se quedaría sin borrar y rompería el criterio "no queda ningún documento asociado".
+**Convención para eliminar la cuenta (RF-04):** toda colección que guarde datos de un usuario lo referencia con un campo llamado exactamente `userId` (`ObjectId`). `AuthService.deleteAccount()` descubre solo, entre los modelos registrados, los que declaran ese campo y les borra los documentos del usuario antes de borrar al propio usuario. Una colección con datos de usuario que use otro nombre de campo se quedaría sin borrar y rompería el criterio "no queda ningún documento asociado".
 
-`TipoTransaccion`, `MetodoPago`, `TipoMeta`, `ClasificacionFlujo`, `TipoCompra` y `TipoInteres` son enumeraciones cerradas — validalas en el esquema de Mongoose, no como texto libre.
+`TransactionType`, `PaymentMethod`, `GoalType`, `FlowType`, `PurchaseType` e `InterestType` son enumeraciones cerradas — validalas en el esquema de Mongoose, no como texto libre.
 
 **Regla de flujo de caja (ADR-014) — no negociable:**
 
-- `transacciones.clasificacionFlujo` puede ser `ORDINARIO`, `DINERO_RECIBIDO` (préstamo o avance), `ABONO_DEUDA` o `PAGO_TARJETA`.
-- **Balance del mes:** cuenta el dinero que entra o sale de verdad (ordinarios, pagos de tarjeta y abonos). Una compra con tarjeta **no** afecta el balance el día de la compra; lo afecta el pago de la tarjeta.
-- **Ingreso propio** (base del % ahorrado y del % comprometido): excluye `DINERO_RECIBIDO`.
-- **Gasto por categoría:** las compras con tarjeta (`comprascredito`) cuentan por su categoría en el mes de compra; los `PAGO_TARJETA` y `ABONO_DEUDA` se excluyen para no contar dos veces.
-- **Cuota de una compra:** tasa mensual `i = (1 + EA)^(1/12) − 1`; cuota `V·i / (1 − (1 + i)^(−n))`, o `V / n` si `i = 0` o si es una sola cuota en una tarjeta con `cuotaUnicaSinInteres`. La tasa se copia en `comprascredito.tasaEAAplicada` al registrar: cambiar la tasa de la tarjeta no recalcula compras anteriores.
-- En `deudas` no se guardan el monto prestado ni lo abonado: se calculan a partir de las transacciones con `deudaId`.
+- `transactions.flowType` puede ser `REGULAR`, `BORROWED_MONEY` (préstamo o avance), `DEBT_PAYMENT` o `CARD_PAYMENT`.
+- **Balance del mes:** cuenta el dinero que entra o sale de verdad (`REGULAR`, pagos de tarjeta y abonos). Una compra con tarjeta **no** afecta el balance el día de la compra; lo afecta el pago de la tarjeta.
+- **Ingreso propio** (base del % ahorrado y del % comprometido): excluye `BORROWED_MONEY`.
+- **Gasto por categoría:** las compras con tarjeta (`creditpurchases`) cuentan por su categoría en el mes de compra; los `CARD_PAYMENT` y `DEBT_PAYMENT` se excluyen para no contar dos veces.
+- **Cuota de una compra:** tasa mensual `i = (1 + EA)^(1/12) − 1`; cuota `V·i / (1 − (1 + i)^(−n))`, o `V / n` si `i = 0` o si es una sola cuota en una tarjeta con `interestFreeSingleInstallment`. La tasa se copia en `creditpurchases.appliedEffectiveAnnualRate` al registrar: cambiar la tasa de la tarjeta no recalcula compras anteriores.
+- En `debts` no se guardan el monto prestado ni lo abonado: se calculan a partir de las transacciones con `debtId`.
 
-`metasahorro` es una instancia **mensual**, no una meta única y permanente: cada periodo tiene su propio documento con su `ahorroReal`. El acumulado histórico se calcula sumando estos valores en `MetasAhorroService.calcularAcumulado()`, no se almacena aparte.
+`savinggoals` es una instancia **mensual**, no una meta única y permanente: cada periodo tiene su propio documento con su `actualSavings`. El acumulado histórico se calcula sumando estos valores en `SavingsProgressService.getCumulative()`, no se almacena aparte.
 
 ## 6. Flujo de registro de movimientos — importante
 
-La UI expone **dos botones separados** ("Registrar ingreso" / "Registrar egreso"), no un formulario único con selector de tipo. Pero a nivel de API hay **un solo endpoint** `POST /transacciones`: el frontend fija el campo `tipo` en el body según el botón presionado, antes de enviar la solicitud. No dupliques el endpoint en `POST /transacciones/ingreso` y `POST /transacciones/egreso`.
+La UI expone **dos botones separados** ("Registrar ingreso" / "Registrar egreso"), no un formulario único con selector de tipo. Pero a nivel de API hay **un solo endpoint** `POST /transactions`: el frontend fija el campo `type` en el body según el botón presionado, antes de enviar la solicitud. No dupliques el endpoint en `POST /transactions/income` y `POST /transactions/expense`.
 
-Cuando el método de pago es tarjeta de crédito, el movimiento **no** se guarda como transacción: se registra como compra en `comprascredito` (endpoint del módulo de tarjetas). Préstamos recibidos, avances, abonos y pagos de tarjeta sí son transacciones, con su `clasificacionFlujo` y su `deudaId` o `tarjetaId`.
+Cuando el método de pago es tarjeta de crédito, el movimiento **no** se guarda como transacción: se registra como compra en `creditpurchases` (endpoint del módulo de tarjetas). Préstamos recibidos, avances, abonos y pagos de tarjeta sí son transacciones, con su `flowType` y su `debtId` o `cardId`.
 
-**Deduplicación de peticiones (idempotencia):** como son cifras de dinero, una misma petición de creación no debe ejecutarse dos veces por error (doble toque, reintento de red). Todo `POST` que **cree datos** lleva el decorador `@Idempotente()` (`src/idempotencia/`): el cliente envía un header `Idempotency-Key` (UUID por acción del usuario) y, con la misma clave y la misma petición, el servidor devuelve la respuesta de la primera vez sin volver a ejecutar nada (`Idempotent-Replayed: true`); la misma clave mientras la primera sigue en proceso da `409`, con otra petición da `422`, y si la primera falla la clave se libera. Las claves son por usuario, caducan a las 24 h y su colección lleva `usuarioId` (la borra `eliminarCuenta`). La variable `IDEMPOTENCIA_OBLIGATORIA=true` vuelve el header obligatorio (sin él, `400`); se activa cuando el frontend ya lo envía. No se deduplica por el contenido de la petición: dos movimientos iguales seguidos son legítimos. `PATCH` y `DELETE` ya toleran repetirse. La prueba de documentación Swagger falla si un `POST` que responde `201` no documenta el header.
+**Deduplicación de peticiones (idempotencia):** como son cifras de dinero, una misma petición de creación no debe ejecutarse dos veces por error (doble toque, reintento de red). Todo `POST` que **cree datos** lleva el decorador `@Idempotent()` (`src/idempotency/`): el cliente envía un header `Idempotency-Key` (UUID por acción del usuario) y, con la misma clave y la misma petición, el servidor devuelve la respuesta de la primera vez sin volver a ejecutar nada (`Idempotent-Replayed: true`); la misma clave mientras la primera sigue en proceso da `409`, con otra petición da `422`, y si la primera falla la clave se libera. Las claves son por usuario, caducan a las 24 h y su colección lleva `userId` (la borra `deleteAccount`). La variable `IDEMPOTENCY_REQUIRED=true` vuelve el header obligatorio (sin él, `400`); se activa cuando el frontend ya lo envía. No se deduplica por el contenido de la petición: dos movimientos iguales seguidos son legítimos. `PATCH` y `DELETE` ya toleran repetirse. La prueba de documentación Swagger falla si un `POST` que responde `201` no documenta el header.
 
-Al eliminar una categoría personalizada, `CategoriasService.reasignarAOtros()` reasigna automáticamente todas las transacciones asociadas a la categoría de respaldo "Otros" — este es un efecto secundario esperado, no un bug (ver diagrama de secuencia correspondiente en el Documento de Diseño Técnico). Una categoría con `esPredeterminada = true` nunca se puede eliminar.
+Al eliminar una categoría personalizada, `CategoriesService.remove()` reasigna automáticamente todas las transacciones asociadas a la categoría de respaldo ("Otros egresos" u "Otros ingresos") — este es un efecto secundario esperado, no un bug (ver diagrama de secuencia correspondiente en el Documento de Diseño Técnico). Una categoría con `isDefault = true` nunca se puede eliminar.
 
 ## 7. Documentación de la API
 

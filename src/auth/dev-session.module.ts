@@ -3,10 +3,10 @@ import { AuthModule } from './auth.module.js';
 import { DevAuthController } from './dev-auth.controller.js';
 
 /** Doble llave: solo con NODE_ENV=development (nunca por defecto) y la bandera explícita. */
-export const devSessionHabilitada = (env: NodeJS.ProcessEnv): boolean =>
+export const isDevSessionEnabled = (env: NodeJS.ProcessEnv): boolean =>
   env.NODE_ENV === 'development' && env.DEV_SESSION_ENABLED === 'true';
 
-// Se registra solo mediante ConditionalModule.registerWhen(DevSessionModule, devSessionHabilitada) en AppModule.
+// Se registra solo mediante ConditionalModule.registerWhen(DevSessionModule, isDevSessionEnabled) en AppModule.
 @Module({ imports: [AuthModule], controllers: [DevAuthController] })
 export class DevSessionModule implements OnModuleInit {
   onModuleInit() {

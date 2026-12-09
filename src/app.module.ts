@@ -3,17 +3,17 @@ import { ConditionalModule, ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
-import { AhorroModule } from './ahorro/ahorro.module.js';
+import { SavingsModule } from './savings/savings.module.js';
 import { AuthModule } from './auth/auth.module.js';
-import { construirMongoUri } from './database/mongodb-uri.js';
-import { CategoriasModule } from './categorias/categorias.module.js';
-import { DeudasModule } from './deudas/deudas.module.js';
-import { ReportesModule } from './reportes/reportes.module.js';
-import { TarjetasModule } from './tarjetas/tarjetas.module.js';
-import { TransaccionesModule } from './transacciones/transacciones.module.js';
-import { UsuariosModule } from './usuarios/usuarios.module.js';
-import { DevSessionModule, devSessionHabilitada } from './auth/dev-session.module.js';
-import { ErroresModule } from './common/errores.module.js';
+import { buildMongoUri } from './database/mongodb-uri.js';
+import { CategoriesModule } from './categories/categories.module.js';
+import { DebtsModule } from './debts/debts.module.js';
+import { ReportsModule } from './reports/reports.module.js';
+import { CardsModule } from './cards/cards.module.js';
+import { TransactionsModule } from './transactions/transactions.module.js';
+import { UsersModule } from './users/users.module.js';
+import { DevSessionModule, isDevSessionEnabled } from './auth/dev-session.module.js';
+import { ErrorsModule } from './common/errors.module.js';
 
 @Module({
   imports: [
@@ -21,23 +21,23 @@ import { ErroresModule } from './common/errores.module.js';
     MongooseModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        uri: construirMongoUri({
-          usuario: config.getOrThrow<string>('MONGODB_USER'),
-          clave: config.getOrThrow<string>('MONGODB_PASSWORD'),
+        uri: buildMongoUri({
+          user: config.getOrThrow<string>('MONGODB_USER'),
+          password: config.getOrThrow<string>('MONGODB_PASSWORD'),
           host: config.getOrThrow<string>('MONGODB_HOST'),
         }),
       }),
     }),
-    ErroresModule,
+    ErrorsModule,
     AuthModule,
-    UsuariosModule,
-    CategoriasModule,
-    TransaccionesModule,
-    ReportesModule,
-    AhorroModule,
-    TarjetasModule,
-    DeudasModule,
-    ConditionalModule.registerWhen(DevSessionModule, devSessionHabilitada),
+    UsersModule,
+    CategoriesModule,
+    TransactionsModule,
+    ReportsModule,
+    SavingsModule,
+    CardsModule,
+    DebtsModule,
+    ConditionalModule.registerWhen(DevSessionModule, isDevSessionEnabled),
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -1,0 +1,167 @@
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { type Model, Types } from 'mongoose';
+import { CreditPurchase } from '../cards/credit-purchase.schema.js';
+import { withCode } from '../common/error-catalog.js';
+import type { TransactionType } from '../transactions/transaction.enums.js';
+import { Transaction } from '../transactions/transaction.schema.js';
+import { Category, type CategoryDocument } from './category.schema.js';
+import type { CategoryResponseDto, CategorySummaryDto } from './dto/category-response.dto.js';
+import type { CreateCategoryDto } from './dto/create-category.dto.js';
+import type { RenameCategoryDto } from './dto/rename-category.dto.js';
+
+/** Para comparar nombres sin distinguir mayúsculas ni tildes: "Alimentación" y "alimentacion" son el mismo. */
+const normalize = (text: string) =>
+  text
+    .trim()
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLocaleLowerCase('es');
+
+export function toCategorySummary(category: CategoryDocument): CategorySummaryDto {
+  return {
+    id: category.id,
+    name: category.name,
+    type: category.type,
+    isDefault: category.isDefault,
+    systemKey: category.systemKey ?? null,
+  };
+}
+
+@Injectable()
+export class CategoriesService {
+  constructor(
+    @InjectModel(Category.name) private readonly categories: Model<Category>,
+    @InjectModel(Transaction.name) private readonly transactions: Model<Transaction>,
+    @InjectModel(CreditPurchase.name) private readonly purchases: Model<CreditPurchase>,
+  ) {}
+
+  /** Las categorías que el usuario puede usar: las generales del sistema y las suyas. */
+  async list(userId: string, type?: TransactionType): Promise<CategoryResponseDto[]> {
+    const categories = await this.categories.find({
+      userId: { $in: [null, new Types.ObjectId(userId)] },
+      ...(type ? { type } : {}),
+    });
+    const counts = await this.countEntries(
+      userId,
+      categories.map((category) => category._id),
+    );
+    return [...categories]
+      .sort(
+        (a, b) =>
+          a.type.localeCompare(b.type) ||
+          Number(b.isDefault) - Number(a.isDefault) ||
+          a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }),
+      )
+      .map((category) => ({ ...toCategorySummary(category), entries: counts.get(String(category._id)) ?? 0 }));
+  }
+
+  async create(userId: string, dto: CreateCategoryDto): Promise<CategoryResponseDto> {
+    await this.validateFreeName(userId, dto.type, dto.name);
+    // ponytail: dos altas simultáneas con el mismo nombre podrían colarse; con un índice único por nombre normalizado se cerraría.
+    const category = await this.categories.create({
+      userId: new Types.ObjectId(userId),
+      name: dto.name,
+      type: dto.type,
+      isDefault: false,
+      isFallback: false,
+    });
+    return { ...toCategorySummary(category), entries: 0 };
+  }
+
+  async rename(userId: string, id: string, dto: RenameCategoryDto): Promise<CategoryResponseDto> {
+    const category = await this.findOwned(userId, id, 'modificar');
+    await this.validateFreeName(userId, category.type, dto.name, id);
+    category.name = dto.name;
+    await category.save();
+    const counts = await this.countEntries(userId, [category._id]);
+    return { ...toCategorySummary(category), entries: counts.get(String(category._id)) ?? 0 };
+  }
+
+  /**
+   * Elimina una categoría personalizada. Sus movimientos pasan solos a la categoría general de respaldo del mismo
+   * tipo (RF-12), así que ningún movimiento queda sin categoría. Los movimientos se reasignan antes de borrar la
+   * categoría: si algo falla a mitad, la categoría sigue existiendo y la petición se puede repetir.
+   */
+  async remove(userId: string, id: string): Promise<void> {
+    const category = await this.findOwned(userId, id, 'eliminar');
+    await this.reassignToFallback(userId, category);
+    await this.categories.deleteOne({ _id: category._id });
+  }
+
+  /** La categoría solo si el usuario puede usarla (general o suya); null en cualquier otro caso. */
+  async findAvailable(userId: string, id: string): Promise<CategoryDocument | null> {
+    const category = await this.categories.findById(id);
+    if (!category || (category.userId && String(category.userId) !== userId)) {
+      return null;
+    }
+    return category;
+  }
+
+  /** Varias categorías por id, indexadas por id, para completar el listado de transacciones con su nombre. */
+  async findByIds(ids: string[]): Promise<Map<string, CategoryDocument>> {
+    if (ids.length === 0) {
+      return new Map();
+    }
+    const categories = await this.categories.find({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } });
+    return new Map(categories.map((category) => [String(category._id), category]));
+  }
+
+  /** Para editar o eliminar: debe ser del usuario (404 si no existe o es de otro) y no general (403). */
+  private async findOwned(userId: string, id: string, action: 'modificar' | 'eliminar') {
+    const category = await this.findAvailable(userId, id);
+    if (!category) {
+      throw withCode('CATEGORY_NOT_FOUND', new NotFoundException('Categoría no encontrada'));
+    }
+    if (category.isDefault) {
+      throw withCode(
+        'CATEGORY_IS_DEFAULT',
+        new ForbiddenException(`Las categorías generales no se pueden ${action}`),
+      );
+    }
+    return category;
+  }
+
+  /** La categoría general de respaldo ("Otros") del tipo dado: adonde van los movimientos de una categoría eliminada. */
+  async findFallback(type: TransactionType): Promise<CategoryDocument> {
+    const fallback = await this.categories.findOne({ isFallback: true, type });
+    if (!fallback) {
+      // Un error de datos, no del cliente: la siembra debe haber creado una de respaldo por tipo.
+      throw new InternalServerErrorException(`No existe la categoría general de respaldo de ${type}`);
+    }
+    return fallback;
+  }
+
+  /** Mueve a la categoría de respaldo las transacciones y las compras con tarjeta de la categoría que se elimina. */
+  private async reassignToFallback(userId: string, category: CategoryDocument): Promise<void> {
+    const fallback = await this.findFallback(category.type);
+    const filter = { userId: new Types.ObjectId(userId), categoryId: category._id };
+    await this.transactions.updateMany(filter, { categoryId: fallback._id });
+    await this.purchases.updateMany(filter, { categoryId: fallback._id });
+  }
+
+  private async validateFreeName(userId: string, type: TransactionType, name: string, ignoreId?: string) {
+    const existing = await this.categories.find({
+      userId: { $in: [null, new Types.ObjectId(userId)] },
+      type,
+    });
+    const key = normalize(name);
+    if (existing.some((other) => String(other._id) !== ignoreId && normalize(other.name) === key)) {
+      throw withCode('CATEGORY_ALREADY_EXISTS', new ConflictException('Ya existe una categoría con ese nombre'));
+    }
+  }
+
+  private async countEntries(userId: string, categoryIds: Types.ObjectId[]): Promise<Map<string, number>> {
+    const rows = await this.transactions.aggregate<{ _id: Types.ObjectId; total: number }>([
+      { $match: { userId: new Types.ObjectId(userId), categoryId: { $in: categoryIds } } },
+      { $group: { _id: '$categoryId', total: { $sum: 1 } } },
+    ]);
+    return new Map(rows.map((row) => [String(row._id), row.total]));
+  }
+}

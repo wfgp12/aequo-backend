@@ -2,18 +2,18 @@ import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Auth, DecodedIdToken } from 'firebase-admin/auth';
 import type { Model } from 'mongoose';
-import { Usuario, type UsuarioDocument } from '../usuarios/usuario.schema.js';
-import type { LoginRespuestaDto, UsuarioRespuestaDto } from './dto/login-respuesta.dto.js';
+import { User, type UserDocument } from '../users/user.schema.js';
+import type { LoginResponseDto, UserResponseDto } from './dto/login-response.dto.js';
 import { FIREBASE_AUTH } from './firebase-auth.provider.js';
-import { sesionInvalida, TokenService } from './token.service.js';
-import { conCodigo } from '../common/errores.catalogo.js';
+import { invalidSession, TokenService } from './token.service.js';
+import { withCode } from '../common/error-catalog.js';
 
-export const SESION_SEGUNDOS = 24 * 60 * 60; // RNF-01
+export const SESSION_SECONDS = 24 * 60 * 60; // RNF-01
 
-const tokenGoogleInvalido = () =>
-  conCodigo('TOKEN_GOOGLE_INVALIDO', new UnauthorizedException('ID Token inválido o vencido'));
+const invalidGoogleToken = () =>
+  withCode('INVALID_GOOGLE_TOKEN', new UnauthorizedException('ID Token inválido o vencido'));
 
-interface Identidad {
+interface Identity {
   uid: string;
   email: string;
   name?: string;
@@ -21,7 +21,7 @@ interface Identidad {
 }
 
 // Usuario fijo de la sesión de prueba (paquete 1.1.4). Solo se usa si DevSessionModule está activo.
-export const IDENTIDAD_DE_PRUEBA: Identidad = {
+export const DEV_IDENTITY: Identity = {
   uid: 'dev-session-user',
   email: 'prueba@aequo.local',
   name: 'Usuario de prueba',
@@ -30,13 +30,13 @@ export const IDENTIDAD_DE_PRUEBA: Identidad = {
 @Injectable()
 export class AuthService {
   constructor(
-    @InjectModel(Usuario.name) private readonly usuarios: Model<Usuario>,
+    @InjectModel(User.name) private readonly users: Model<User>,
     @Inject(TokenService) private readonly tokens: TokenService,
     @Inject(FIREBASE_AUTH) private readonly firebaseAuth: Auth,
   ) {}
 
   /** Verifica el ID Token de Firebase una sola vez; la sesión posterior es el JWT propio. */
-  async verificarIdToken(
+  async verifyIdToken(
     idToken: string,
   ): Promise<DecodedIdToken & { email: string }> {
     let decoded: DecodedIdToken;
@@ -45,84 +45,84 @@ export class AuthService {
     } catch (error) {
       // Solo los errores de token son 401; los de red u otros se propagan como 500.
       if ((error as { code?: string }).code?.startsWith('auth/')) {
-        throw tokenGoogleInvalido();
+        throw invalidGoogleToken();
       }
       throw error;
     }
     if (!decoded.email) {
-      throw tokenGoogleInvalido();
+      throw invalidGoogleToken();
     }
     return { ...decoded, email: decoded.email };
   }
 
-  generarJWT(usuario: UsuarioDocument): string {
-    return this.tokens.generar(usuario.id);
+  generateJwt(user: UserDocument): string {
+    return this.tokens.generate(user.id);
   }
 
   /** Crea el usuario la primera vez y lo recupera después, siempre por UID de Firebase. */
-  async login(idToken: string): Promise<LoginRespuestaDto> {
-    return this.abrirSesion(await this.verificarIdToken(idToken));
+  async login(idToken: string): Promise<LoginResponseDto> {
+    return this.openSession(await this.verifyIdToken(idToken));
   }
 
   /** Sesión del usuario de prueba, sin verificar ningún token. La ruta que la expone solo existe en desarrollo. */
-  loginDePrueba(): Promise<LoginRespuestaDto> {
-    return this.abrirSesion(IDENTIDAD_DE_PRUEBA);
+  devLogin(): Promise<LoginResponseDto> {
+    return this.openSession(DEV_IDENTITY);
   }
 
   /**
    * Perfil del usuario dueño de la sesión. Si el usuario ya no existe (por ejemplo, cuenta eliminada),
    * su JWT deja de ser una sesión válida.
    */
-  async obtenerPerfil(usuarioId: string): Promise<UsuarioRespuestaDto> {
-    const usuario = await this.usuarios.findById(usuarioId);
-    if (!usuario) {
-      throw sesionInvalida();
+  async getProfile(userId: string): Promise<UserResponseDto> {
+    const user = await this.users.findById(userId);
+    if (!user) {
+      throw invalidSession();
     }
-    return this.aPerfil(usuario);
+    return this.toProfile(user);
   }
 
   /**
    * Elimina la cuenta y toda la información del usuario. Borra los documentos de TODA colección que lo
-   * referencie con `usuarioId` (se descubren solas, así que las colecciones futuras quedan cubiertas) y al
+   * referencie con `userId` (se descubren solas, así que las colecciones futuras quedan cubiertas) y al
    * final el propio usuario: si algo falla a medias, el usuario sigue existiendo y se puede reintentar.
    * Es idempotente: eliminar una cuenta que ya no existe no es un error.
    */
-  async eliminarCuenta(usuarioId: string): Promise<void> {
-    const { db } = this.usuarios;
-    for (const nombre of db.modelNames()) {
-      const modelo = db.model(nombre);
-      if (modelo !== this.usuarios && modelo.schema.path('usuarioId')) {
-        await modelo.deleteMany({ usuarioId });
+  async deleteAccount(userId: string): Promise<void> {
+    const { db } = this.users;
+    for (const name of db.modelNames()) {
+      const model = db.model(name);
+      if (model !== this.users && model.schema.path('userId')) {
+        await model.deleteMany({ userId });
       }
     }
-    await this.usuarios.deleteOne({ _id: usuarioId });
+    await this.users.deleteOne({ _id: userId });
   }
 
   // Solo los datos que el cliente puede ver: nunca el UID de Firebase ni campos internos.
-  private aPerfil(usuario: UsuarioDocument): UsuarioRespuestaDto {
+  private toProfile(user: UserDocument): UserResponseDto {
     return {
-      id: usuario.id,
-      nombre: usuario.nombre,
-      email: usuario.email,
-      fotoUrl: usuario.fotoUrl,
-      miembroDesde: usuario.createdAt.toISOString(),
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      photoUrl: user.photoUrl,
+      memberSince: user.createdAt.toISOString(),
     };
   }
 
-  private async abrirSesion({
+  private async openSession({
     uid,
     email,
     name,
     picture,
-  }: Identidad): Promise<LoginRespuestaDto> {
-    const usuario = await this.usuarios
+  }: Identity): Promise<LoginResponseDto> {
+    const user = await this.users
       .findOneAndUpdate(
         { firebaseUid: uid },
         {
           $setOnInsert: {
-            nombre: name || email.split('@')[0],
+            name: name || email.split('@')[0],
             email,
-            fotoUrl: picture ?? null,
+            photoUrl: picture ?? null,
           },
         },
         { upsert: true, returnDocument: 'after' },
@@ -130,9 +130,9 @@ export class AuthService {
       .orFail();
 
     return {
-      accessToken: this.generarJWT(usuario),
-      expiresIn: SESION_SEGUNDOS,
-      usuario: this.aPerfil(usuario),
+      accessToken: this.generateJwt(user),
+      expiresIn: SESSION_SECONDS,
+      user: this.toProfile(user),
     };
   }
 }
