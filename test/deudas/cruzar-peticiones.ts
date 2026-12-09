@@ -128,3 +128,57 @@ export async function cruzarVarias(
   );
   return respuestas;
 }
+
+/** Una parada de `detenerEn`: `llego` se cumple cuando la operación se detiene; `soltar` la deja seguir. */
+export interface Parada {
+  llego: Promise<void>;
+  readonly ocurrio: boolean;
+  soltar(): void;
+}
+
+/**
+ * Detiene, justo antes de ejecutarse, cada vez indicada de `operacion` sobre `coleccion` (1 = la primera desde que se
+ * llama). Sirve cuando hay que detener más de una petición, o una que no es la primera en llegar. `operaciones` cuenta
+ * todas las de deudas y transacciones, para `esperarHasta`; `soltarTodas` va en un `finally` para no dejar nada detenido.
+ */
+export function detenerEn(
+  e: EntornoDeudas,
+  punto: { coleccion: ColeccionEnMemoria; operacion: Operacion },
+  veces: number[],
+) {
+  let operaciones = 0;
+  let vistas = 0;
+  const paradas = veces.map(() => {
+    let avisar!: () => void;
+    let soltar!: () => void;
+    let ocurrio = false;
+    const llego = new Promise<void>((resolver) => (avisar = resolver));
+    const compuerta = new Promise<void>((resolver) => (soltar = resolver));
+    return {
+      llego,
+      soltar,
+      get ocurrio() {
+        return ocurrio;
+      },
+      async detener() {
+        ocurrio = true;
+        avisar();
+        await compuerta;
+      },
+    };
+  });
+  for (const coleccion of [e.deudas, e.transacciones]) {
+    coleccion.alOperar = async (operacion) => {
+      operaciones++;
+      if (coleccion !== punto.coleccion || operacion !== punto.operacion)
+        return;
+      const indice = veces.indexOf(++vistas);
+      if (indice >= 0) await paradas[indice].detener();
+    };
+  }
+  return {
+    paradas: paradas as Parada[],
+    operaciones: () => operaciones,
+    soltarTodas: () => paradas.forEach((parada) => parada.soltar()),
+  };
+}
