@@ -1,0 +1,194 @@
+/// <reference types="vite/client" />
+import { type OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
+import { Test } from '@nestjs/testing';
+import { buildSwaggerConfig } from '../common/swagger.js';
+import { ReportsController } from '../reports/reports.controller.js';
+
+// Paquete 6.1.2: `src/common/swagger.spec.ts` revisa que lo que exista esté documentado, pero no puede saber qué debe
+// existir. Los controladores del módulo se descubren, así esta prueba falla por lo que falta y no por un import.
+const modules = import.meta.glob('./*.controller.ts', { eager: true }) as Record<string, Record<string, unknown>>;
+const controllers = Object.values(modules)
+  .flatMap((exported) => Object.values(exported))
+  .filter(
+    (value): value is new (...args: never[]) => unknown =>
+      typeof value === 'function' && Reflect.getMetadata('path', value) !== undefined,
+  );
+
+interface Operation {
+  tags?: string[];
+  description?: string;
+  parameters?: Array<{ in?: string; name?: string }>;
+  responses: Record<string, unknown>;
+}
+
+describe('Swagger de las deudas y los préstamos', () => {
+  let apiDocument: OpenAPIObject;
+
+  beforeAll(async () => {
+    const testingModule = await Test.createTestingModule({ controllers: [...controllers, ReportsController] })
+      .useMocker(() => ({}))
+      .compile();
+    const app = testingModule.createNestApplication({ logger: false });
+    await app.init();
+    apiDocument = SwaggerModule.createDocument(app, buildSwaggerConfig());
+    await app.close();
+  });
+
+  const operation = (method: 'get' | 'post' | 'delete', route: string) =>
+    apiDocument.paths[route]?.[method] as Operation | undefined;
+
+  it.each([
+    ['post', '/debts/loans', ['201', '400', '401', '409', '422', '500']],
+    ['get', '/debts', ['200', '401', '500']],
+    ['delete', '/debts/{debtId}/loans/{loanId}', ['204', '400', '401', '404', '409', '500']],
+  ] as const)('CA-RF34-33 documenta %s %s con la etiqueta debts y sus respuestas', (method, route, codes) => {
+    const op = operation(method, route);
+
+    expect(op, `${method.toUpperCase()} ${route} no está documentado`).toBeDefined();
+    expect(op?.tags).toContain('debts');
+    expect(op?.description?.length ?? 0).toBeGreaterThanOrEqual(80);
+    expect(Object.keys(op?.responses ?? {})).toEqual(expect.arrayContaining([...codes]));
+  });
+
+  it('CA-RF34-33 la etiqueta debts tiene descripción general', () => {
+    const label = apiDocument.tags?.find((tag) => tag.name === 'debts');
+
+    expect(label?.description?.trim()).toBeTruthy();
+  });
+
+  it('CA-RF34-33 el POST documenta Idempotency-Key y los seis campos del cuerpo', () => {
+    const op = operation('post', '/debts/loans') as (Operation & { requestBody?: any }) | undefined;
+
+    expect(op?.parameters?.some((p) => p.in === 'header' && p.name === 'Idempotency-Key')).toBe(true);
+    const ref: string | undefined = op?.requestBody?.content?.['application/json']?.schema?.$ref;
+    const schema = apiDocument.components?.schemas?.[ref?.split('/').pop() ?? ''] as
+      | { properties?: Record<string, unknown> }
+      | undefined;
+    expect(Object.keys(schema?.properties ?? {}).sort()).toEqual([
+      'creditor',
+      'description',
+      'date',
+      'amount',
+      'interestType',
+      'interestValue',
+    ]);
+  });
+
+  it('CA-RF34-33 el GET documenta la respuesta como un objeto con el arreglo items', () => {
+    const op = operation('get', '/debts') as { responses: Record<string, any> } | undefined;
+    // El esquema puede ir en línea (como en los demás listados) o en un DTO propio.
+    let schema: any = op?.responses['200']?.content?.['application/json']?.schema;
+    if (schema?.$ref) schema = apiDocument.components?.schemas?.[schema.$ref.split('/').pop()];
+
+    expect(schema?.properties?.items?.type).toBe('array');
+  });
+
+  /** El esquema, siguiendo su `$ref` si lo tiene. */
+  const resolver = (schema: any): any =>
+    schema?.$ref ? (apiDocument.components?.schemas as any)?.[schema.$ref.split('/').pop()] : schema;
+  const listingResponse = () => {
+    const op = operation('get', '/debts') as { responses: Record<string, any> } | undefined;
+    return resolver(op?.responses['200']?.content?.['application/json']?.schema);
+  };
+  const documented = (field: { description?: string; example?: unknown } | undefined, name: string) => {
+    expect(field?.description?.trim(), `${name}: sin descripción`).toBeTruthy();
+    expect(field?.example, `${name}: sin ejemplo`).toBeDefined();
+  };
+
+  it('CA-RF38-08 el GET documenta el header X-Time-Zone y el 400', () => {
+    const op = operation('get', '/debts');
+
+    expect(op?.parameters?.some((p) => p.in === 'header' && p.name === 'X-Time-Zone')).toBe(true);
+    expect(Object.keys(op?.responses ?? {})).toContain('400');
+  });
+
+  it('CA-RF38-08 el GET documenta totalOwed', () => {
+    documented(listingResponse()?.properties?.totalOwed, 'totalOwed');
+  });
+
+  it.each(['borrowed', 'interest', 'paid', 'balance'])('CA-RF38-08 cada deuda del listado documenta %s', (name) => {
+    const debt = resolver(listingResponse()?.properties?.items?.items);
+
+    documented(debt?.properties?.[name], name);
+  });
+
+  // Paquete 6.2.1 (RF-37, RF-38): los endpoints de los abonos.
+  const PAYMENTS_PATH = '/debts/{debtId}/payments';
+  const PAYMENT_PATH = '/debts/{debtId}/payments/{paymentId}';
+  const schemaOf = (response: any) => resolver(response?.content?.['application/json']?.schema);
+  const hasHeader = (op: Operation | undefined, name: string) =>
+    op?.parameters?.some((p) => p.in === 'header' && p.name === name) ?? false;
+
+  it.each([
+    ['post', PAYMENTS_PATH, ['201', '400', '401', '404', '409', '422', '500']],
+    ['get', PAYMENTS_PATH, ['200', '400', '401', '404', '500']],
+    ['delete', PAYMENT_PATH, ['204', '400', '401', '404', '409', '500']],
+  ] as const)('CA-RF37-27 documenta %s %s con la etiqueta debts y sus respuestas', (method, route, codes) => {
+    const op = operation(method, route);
+
+    expect(op, `${method.toUpperCase()} ${route} no está documentado`).toBeDefined();
+    expect(op?.tags).toContain('debts');
+    expect(op?.description?.length ?? 0).toBeGreaterThanOrEqual(80);
+    expect(Object.keys(op?.responses ?? {})).toEqual(expect.arrayContaining([...codes]));
+  });
+
+  it('CA-RF37-27 el POST documenta Idempotency-Key, X-Time-Zone y los tres campos del cuerpo', () => {
+    const op = operation('post', PAYMENTS_PATH) as (Operation & { requestBody?: any }) | undefined;
+
+    expect(hasHeader(op, 'Idempotency-Key')).toBe(true);
+    expect(hasHeader(op, 'X-Time-Zone')).toBe(true);
+    const schema = resolver(op?.requestBody?.content?.['application/json']?.schema);
+    expect(Object.keys(schema?.properties ?? {}).sort()).toEqual(['description', 'date', 'amount']);
+    for (const field of ['amount', 'date', 'description']) documented(schema?.properties?.[field], field);
+  });
+
+  it('CA-RF37-27 el POST documenta la respuesta con abono y deuda, esta con las cifras', () => {
+    const op = operation('post', PAYMENTS_PATH) as { responses: Record<string, any> } | undefined;
+    const schema = schemaOf(op?.responses['201']);
+
+    expect(Object.keys(schema?.properties ?? {}).sort()).toEqual(['payment', 'debt']);
+    const payment = resolver(schema?.properties?.payment);
+    for (const field of ['id', 'amount', 'date', 'description', 'createdAt']) {
+      documented(payment?.properties?.[field], `payment.${field}`);
+    }
+    const debt = resolver(schema?.properties?.debt);
+    for (const field of ['settled', 'borrowed', 'interest', 'paid', 'balance']) {
+      documented(debt?.properties?.[field], `debt.${field}`);
+    }
+  });
+
+  it('CA-RF37-27 la descripción del POST explica la tolerancia de saldada, los efectos en el balance y que no hay edición', () => {
+    const description = operation('post', PAYMENTS_PATH)?.description ?? '';
+
+    expect(description).toMatch(/saldada|settled/i);
+    expect(description).toMatch(/medio peso|0[,.]5/i);
+    expect(description).toMatch(/saldo|balance/i);
+    expect(description).toMatch(/edici[oó]n|edit/i);
+  });
+
+  it('CA-RF37-27 el DELETE documenta X-Time-Zone y el GET del historial no lo usa', () => {
+    expect(hasHeader(operation('delete', PAYMENT_PATH), 'X-Time-Zone')).toBe(true);
+    expect(hasHeader(operation('get', PAYMENTS_PATH), 'X-Time-Zone')).toBe(false);
+  });
+
+  it('CA-RF37-27 el GET documenta la respuesta como un objeto con el arreglo items de abonos', () => {
+    const op = operation('get', PAYMENTS_PATH) as { responses: Record<string, any> } | undefined;
+    const schema = schemaOf(op?.responses['200']);
+
+    expect(schema?.properties?.items?.type).toBe('array');
+    const payment = resolver(schema?.properties?.items?.items);
+    for (const field of ['id', 'amount', 'date', 'description', 'createdAt']) {
+      documented(payment?.properties?.[field], `payment.${field}`);
+    }
+  });
+
+  it('CA-RF34-16 el resumen del periodo documenta availableMoney', () => {
+    const schema = apiDocument.components?.schemas?.PeriodResponseDto as {
+      properties?: Record<string, { description?: string; example?: unknown }>;
+    };
+    const field = schema.properties?.availableMoney;
+
+    expect(field?.description?.trim()).toBeTruthy();
+    expect(field?.example).toBeDefined();
+  });
+});

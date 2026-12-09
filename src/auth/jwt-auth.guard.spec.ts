@@ -3,30 +3,30 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { Publica, UsuarioActual } from './decoradores.js';
+import { CurrentUser, Public } from './decorators.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { TokenService } from './token.service.js';
 
-const SECRETO = 'secreto-solo-para-pruebas';
-const USUARIO_ID = '665f1c2e9b1d4a0012ab34cd';
+const SECRET = 'secreto-solo-para-pruebas';
+const USER_ID = '665f1c2e9b1d4a0012ab34cd';
 const ERROR_401 = { statusCode: 401, message: 'Sesión inválida o vencida', error: 'Unauthorized' };
 
-@Controller('prueba')
-class ControladorDePrueba {
-  @Get('protegida')
-  protegida(@UsuarioActual() usuarioId: string) {
-    return { usuarioId };
+@Controller('test')
+class TestController {
+  @Get('protected')
+  protectedRoute(@CurrentUser() userId: string) {
+    return { userId };
   }
 
-  @Publica()
-  @Get('publica')
-  publica() {
+  @Public()
+  @Get('public')
+  publicRoute() {
     return { ok: true };
   }
 }
 
-const opcionesJwt = {
-  secret: SECRETO,
+const jwtOptions = {
+  secret: SECRET,
   signOptions: { algorithm: 'HS256' as const, expiresIn: 86400 },
   verifyOptions: { algorithms: ['HS256' as const] },
 };
@@ -36,65 +36,65 @@ describe('JwtAuthGuard (guard global de sesión)', () => {
   let tokens: TokenService;
 
   beforeAll(async () => {
-    const modulo = await Test.createTestingModule({
-      imports: [JwtModule.register(opcionesJwt)],
-      controllers: [ControladorDePrueba],
+    const testingModule = await Test.createTestingModule({
+      imports: [JwtModule.register(jwtOptions)],
+      controllers: [TestController],
       providers: [TokenService, { provide: APP_GUARD, useClass: JwtAuthGuard }],
     }).compile();
-    app = modulo.createNestApplication({ logger: false });
+    app = testingModule.createNestApplication({ logger: false });
     await app.init();
     tokens = app.get(TokenService);
   });
 
   afterAll(() => app.close());
 
-  const protegida = (autorizacion?: string) => {
-    const peticion = request(app.getHttpServer()).get('/prueba/protegida');
-    return autorizacion === undefined ? peticion : peticion.set('Authorization', autorizacion);
+  const protectedRoute = (authorization?: string) => {
+    const req = request(app.getHttpServer()).get('/test/protected');
+    return authorization === undefined ? req : req.set('Authorization', authorization);
   };
 
   describe('ruta protegida con sesión válida', () => {
-    it('responde 200 y deja el id del usuario disponible con @UsuarioActual()', async () => {
-      await protegida(`Bearer ${tokens.generar(USUARIO_ID)}`).expect(200, { usuarioId: USUARIO_ID });
+    it('responde 200 y deja el id del usuario disponible con @CurrentUser()', async () => {
+      await protectedRoute(`Bearer ${tokens.generate(USER_ID)}`).expect(200, { userId: USER_ID });
     });
 
     it('acepta el esquema Bearer sin distinguir mayúsculas', async () => {
-      await protegida(`bearer ${tokens.generar(USUARIO_ID)}`).expect(200);
+      await protectedRoute(`bearer ${tokens.generate(USER_ID)}`).expect(200);
     });
   });
 
   describe('ruta protegida sin sesión válida: siempre 401 con el mismo cuerpo', () => {
-    const casos: Array<[string, () => string | undefined]> = [
+    const cases: Array<[string, () => string | undefined]> = [
       ['sin header Authorization', () => undefined],
       ['header vacío', () => ''],
-      ['esquema distinto de Bearer', () => `Basic ${tokens.generar(USUARIO_ID)}`],
+      ['esquema distinto de Bearer', () => `Basic ${tokens.generate(USER_ID)}`],
       ['Bearer sin token', () => 'Bearer'],
       ['Bearer con espacios y sin token', () => 'Bearer    '],
       ['token que no es un JWT', () => 'Bearer no-es-un-jwt'],
-      ['token vencido', () => `Bearer ${new JwtService(opcionesJwt).sign({ sub: USUARIO_ID }, { expiresIn: -10 })}`],
+      ['token vencido', () => `Bearer ${new JwtService(jwtOptions).sign({ sub: USER_ID }, { expiresIn: -10 })}`],
       [
         'token manipulado',
         () => {
-          const [cabecera, , firma] = tokens.generar(USUARIO_ID).split('.');
+          const [header, , signature] = tokens.generate(USER_ID).split('.');
           const payload = Buffer.from(JSON.stringify({ sub: 'otro', exp: 9999999999 })).toString('base64url');
-          return `Bearer ${[cabecera, payload, firma].join('.')}`;
+          return `Bearer ${[header, payload, signature].join('.')}`;
         },
       ],
       [
         'token firmado con otro secreto',
-        () => `Bearer ${new JwtService({ ...opcionesJwt, secret: 'otro' }).sign({ sub: USUARIO_ID })}`,
+        () => `Bearer ${new JwtService({ ...jwtOptions, secret: 'otro' }).sign({ sub: USER_ID })}`,
       ],
     ];
 
-    it.each(casos)('%s', async (_nombre, autorizacion) => {
-      const { status, body } = await protegida(autorizacion());
+    it.each(cases)('%s', async (_name, authorization) => {
+      const { status, body } = await protectedRoute(authorization());
 
       expect(status).toBe(401);
       expect(body).toEqual(ERROR_401);
     });
   });
 
-  it('deja pasar sin sesión a las rutas marcadas con @Publica()', async () => {
-    await request(app.getHttpServer()).get('/prueba/publica').expect(200, { ok: true });
+  it('deja pasar sin sesión a las rutas marcadas con @Public()', async () => {
+    await request(app.getHttpServer()).get('/test/public').expect(200, { ok: true });
   });
 });

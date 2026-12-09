@@ -2,9 +2,9 @@
 
 Estado: Borrador
 
-> Este archivo contiene los criterios del paquete 2.2.7 (deduplicación de peticiones con `Idempotency-Key`, CA-RF06-01 a CA-RF06-29) y, más abajo, los del paquete 2.2.6 (CRUD de transacciones). Los de 2.2.7 se redactaron **a posteriori**, derivados de las pruebas que ya existían en `src/idempotencia/` (CA-RF06-01 a CA-RF06-20) y de los mutantes sobrevivientes de Stryker (CA-RF06-21 a CA-RF06-29), porque el paquete se implementó sin criterios escritos. Todos están marcados como "Agregado en refuerzo" y necesitan la aprobación del desarrollador.
+> Este archivo contiene los criterios del paquete 2.2.7 (deduplicación de peticiones con `Idempotency-Key`, CA-RF06-01 a CA-RF06-29) y, más abajo, los del paquete 2.2.6 (CRUD de transacciones). Los de 2.2.7 se redactaron **a posteriori**, derivados de las pruebas que ya existían en `src/idempotency/` (CA-RF06-01 a CA-RF06-20) y de los mutantes sobrevivientes de Stryker (CA-RF06-21 a CA-RF06-29), porque el paquete se implementó sin criterios escritos. Todos están marcados como "Agregado en refuerzo" y necesitan la aprobación del desarrollador.
 >
-> Pendiente de decisión: el paquete 2.2.7 no aparece en el Diccionario de la EDT (el 2.2 termina en 2.2.6) y la Especificación de Requisitos no tiene un RF de deduplicación. Se ancla a RF-06 (registro de un movimiento) solo para poder numerar los criterios; hay que decidir si se crea un RF propio y se renumeran. Los criterios aplican a toda creación que lleve `@Idempotente()` (hoy `POST /transacciones` y `POST /categorias`).
+> Pendiente de decisión: el paquete 2.2.7 no aparece en el Diccionario de la EDT (el 2.2 termina en 2.2.6) y la Especificación de Requisitos no tiene un RF de deduplicación. Se ancla a RF-06 (registro de un movimiento) solo para poder numerar los criterios; hay que decidir si se crea un RF propio y se renumeran. Los criterios aplican a toda creación que lleve `@Idempotent()` (hoy `POST /transactions` y `POST /categories`).
 
 ## RF-06 — Deduplicación de peticiones de creación (paquete 2.2.7)
 
@@ -68,7 +68,7 @@ Estado: Borrador
 
 > Agregado en refuerzo
 
-- **Dado** una clave en estado EN_PROCESO con más de 2 minutos de antigüedad (el servidor se cayó a mitad)
+- **Dado** una clave en estado IN_PROGRESS con más de 2 minutos de antigüedad (el servidor se cayó a mitad)
 - **Cuando** llega una petición igual con esa clave
 - **Entonces** se reclama de nuevo, se ejecuta y responde 201; se crea un registro
 
@@ -76,7 +76,7 @@ Estado: Borrador
 
 > Agregado en refuerzo
 
-- **Dado** una clave en estado EN_PROCESO creada hace instantes
+- **Dado** una clave en estado IN_PROGRESS creada hace instantes
 - **Cuando** llega una petición igual con esa clave
 - **Entonces** responde 409 y no se crea ningún registro
 
@@ -124,7 +124,7 @@ Estado: Borrador
 
 > Agregado en refuerzo
 
-- **Dado** que `IDEMPOTENCIA_OBLIGATORIA` no es `true`
+- **Dado** que `IDEMPOTENCY_REQUIRED` no es `true`
 - **Cuando** se envían dos peticiones iguales sin `Idempotency-Key`
 - **Entonces** ambas responden 201, se crean dos registros y no se guarda ninguna clave
 
@@ -132,7 +132,7 @@ Estado: Borrador
 
 > Agregado en refuerzo
 
-- **Dado** que `IDEMPOTENCIA_OBLIGATORIA` es `true`
+- **Dado** que `IDEMPOTENCY_REQUIRED` es `true`
 - **Cuando** se envía una creación sin `Idempotency-Key`
 - **Entonces** responde 400 con `message` `["Idempotency-Key es obligatorio: envía un UUID distinto por cada acción del usuario"]` y no se crea nada; con el header presente, la misma petición responde 201
 
@@ -148,7 +148,7 @@ Estado: Borrador
 
 > Agregado en refuerzo
 
-- **Dado** un `GET /transacciones` con un `Idempotency-Key` cualquiera, aunque no sea un UUID
+- **Dado** un `GET /transactions` con un `Idempotency-Key` cualquiera, aunque no sea un UUID
 - **Cuando** se envía
 - **Entonces** responde 200
 
@@ -198,7 +198,7 @@ Estado: Borrador
 
 > Agregado en refuerzo
 
-- **Dado** una clave EN_PROCESO de la misma petición
+- **Dado** una clave IN_PROGRESS de la misma petición
 - **Cuando** su antigüedad es exactamente 2 minutos (120.000 ms) y llega la petición
 - **Entonces** todavía bloquea: responde 409 y no se crea nada
 - **Y cuando** su antigüedad es de 2 minutos y 1 ms, se da por abandonada: se reclama de nuevo, se ejecuta y responde 201
@@ -209,7 +209,7 @@ Estado: Borrador
 
 - **Dado** que la creación se ejecutó bien pero la base falla al guardar la respuesta de la clave
 - **Cuando** termina la petición
-- **Entonces** el cliente recibe igualmente 201 con el registro creado, se deja constancia en el registro de errores con el mensaje "No se pudo guardar la respuesta de la clave <id de la clave>" y el error original, y la clave queda EN_PROCESO: un reintento inmediato con la misma clave responde 409 y no crea un segundo registro
+- **Entonces** el cliente recibe igualmente 201 con el registro creado, se deja constancia en el registro de errores con el mensaje "No se pudo guardar la respuesta de la clave <id de la clave>" y el error original, y la clave queda IN_PROGRESS: un reintento inmediato con la misma clave responde 409 y no crea un segundo registro
 
 ### CA-RF06-26 — Si no se puede liberar la clave, se responde el error original
 
@@ -225,7 +225,7 @@ Estado: Borrador
 
 - **Dado** que las huellas se guardan en la base y se comparan en peticiones posteriores, incluso tras un despliegue nuevo
 - **Cuando** se calcula la huella de una petición
-- **Entonces** es el SHA-256 hexadecimal del texto `METODO RUTA` (método en mayúsculas), un salto de línea y el cuerpo en JSON canónico sin espacios; por ejemplo `POST /transacciones\n{"monto":45000,"tipo":"EGRESO"}`, y con cuerpo ausente `POST /transacciones\n{}`
+- **Entonces** es el SHA-256 hexadecimal del texto `METODO RUTA` (método en mayúsculas), un salto de línea y el cuerpo en JSON canónico sin espacios; por ejemplo `POST /transactions\n{"amount":45000,"type":"EXPENSE"}`, y con cuerpo ausente `POST /transactions\n{}`
 
 ### CA-RF06-28 — Los campos del cuerpo se ordenan por código de carácter
 
@@ -245,9 +245,9 @@ Estado: Borrador
 
 ---
 
-## Paquete 2.2.6 — CRUD de transacciones (`POST`, `GET`, `PATCH` y `DELETE /transacciones`)
+## Paquete 2.2.6 — CRUD de transacciones (`POST`, `GET`, `PATCH` y `DELETE /transactions`)
 
-El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 pruebas en `src/transacciones/` (incluidas las del esquema y el cursor) que no llevan ID de criterio. Estos criterios se redactaron **a posteriori** para dar trazabilidad: cada uno indica la **prueba existente** que lo cubre, y los que traen **prueba nueva** salen de huecos que dejó Stryker (`transacciones.service.ts` 88,51 %, `cursor.ts` 75 %). Todos están marcados como "Agregado en refuerzo" y necesitan la aprobación del desarrollador. Las pruebas existentes no se renombran ni se tocan.
+El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 pruebas en `src/transactions/` (incluidas las del esquema y el cursor) que no llevan ID de criterio. Estos criterios se redactaron **a posteriori** para dar trazabilidad: cada uno indica la **prueba existente** que lo cubre, y los que traen **prueba nueva** salen de huecos que dejó Stryker (`transactions.service.ts` 88,51 %, `cursor.ts` 75 %). Todos están marcados como "Agregado en refuerzo" y necesitan la aprobación del desarrollador. Las pruebas existentes no se renombran ni se tocan.
 
 > Pendiente de decisión (1): **numeración.** Los criterios de registro (RF-06) continúan desde CA-RF06-30 porque CA-RF06-01 a 29 ya son de la deduplicación (2.2.7, anclada a RF-06 de forma provisional). Si se crea un RF propio para la deduplicación y se renumera, estos quedarían de CA-RF06-01 en adelante.
 
@@ -262,16 +262,16 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 > Agregado en refuerzo · Prueba existente: «registra un egreso…» y «el mismo endpoint registra ingresos…»
 
 - **Dado** un usuario con sesión
-- **Cuando** envía `POST /transacciones` con `tipo` `EGRESO` y, en otra petición, con `tipo` `INGRESO` (cada una con una categoría de su tipo)
-- **Entonces** ambas responden 201 con el `tipo` enviado; el tipo lo fija el cliente en el cuerpo y no existen rutas separadas para ingreso y egreso
+- **Cuando** envía `POST /transactions` con `type` `EXPENSE` y, en otra petición, con `type` `INCOME` (cada una con una categoría de su tipo)
+- **Entonces** ambas responden 201 con el `type` enviado; el tipo lo fija el cliente en el cuerpo y no existen rutas separadas para ingreso y egreso
 
-#### CA-RF05-02 — El tipo es obligatorio y solo admite INGRESO o EGRESO
+#### CA-RF05-02 — El tipo es obligatorio y solo admite INCOME o EXPENSE
 
 > Agregado en refuerzo · Prueba existente: «tipo desconocido» y «falta el campo obligatorio tipo»
 
-- **Dado** un registro sin `tipo` o con un `tipo` distinto de `INGRESO` y `EGRESO`
+- **Dado** un registro sin `type` o con un `type` distinto de `INCOME` y `EXPENSE`
 - **Cuando** se envía
-- **Entonces** responde 400 con un mensaje que empieza por `tipo` y no se guarda nada
+- **Entonces** responde 400 con un mensaje que empieza por `type` y no se guarda nada
 
 ### RF-06 — Registrar un movimiento con descripción, monto, fecha, categoría y método
 
@@ -279,9 +279,9 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 > Agregado en refuerzo · Prueba existente: «registra un egreso y devuelve la transacción como quedó guardada…»
 
-- **Dado** un egreso válido de $45.000, fecha 2026-10-20, categoría general "Alimentación", método EFECTIVO y descripción "Mercado de la semana"
-- **Cuando** se envía `POST /transacciones`
-- **Entonces** responde 201 con exactamente `id`, `tipo`, `monto`, `fecha` (`YYYY-MM-DD`), `categoriaId`, `categoria` (id, nombre, tipo, esPredeterminada), `metodoPago`, `descripcion`, `clasificacionFlujo` `ORDINARIO` y `creadaEn`
+- **Dado** un egreso válido de $45.000, fecha 2026-10-20, categoría general "Alimentación", método CASH y descripción "Mercado de la semana"
+- **Cuando** se envía `POST /transactions`
+- **Entonces** responde 201 con exactamente `id`, `type`, `amount`, `date` (`YYYY-MM-DD`), `categoryId`, `category` (id, name, type, isDefault, systemKey), `paymentMethod`, `description`, `flowType` `REGULAR` y `createdAt`
 
 #### CA-RF06-31 — Categoría personalizada propia
 
@@ -289,7 +289,7 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 - **Dado** una categoría personalizada del usuario, del mismo tipo que el movimiento
 - **Cuando** registra un movimiento con ella
-- **Entonces** responde 201 y `categoria.esPredeterminada` es `false`
+- **Entonces** responde 201 y `category.isDefault` es `false`
 
 #### CA-RF06-32 — El movimiento queda a nombre del usuario de la sesión
 
@@ -297,15 +297,15 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 - **Dado** un registro válido
 - **Cuando** se guarda
-- **Entonces** queda con el `usuarioId` de la sesión, `clasificacionFlujo` `ORDINARIO` y la fecha a medianoche UTC del día indicado
+- **Entonces** queda con el `userId` de la sesión, `flowType` `REGULAR` y la fecha a medianoche UTC del día indicado
 
 #### CA-RF06-33 — La descripción es opcional
 
 > Agregado en refuerzo · Prueba existente: «sin descripción queda con descripción vacía»
 
-- **Dado** un registro válido sin `descripcion`
+- **Dado** un registro válido sin `description`
 - **Cuando** se envía
-- **Entonces** responde 201 con `descripcion` igual a `""`
+- **Entonces** responde 201 con `description` igual a `""`
 
 #### CA-RF06-34 — Límite de la descripción
 
@@ -314,7 +314,7 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 - **Dado** una descripción de exactamente 200 caracteres
 - **Cuando** se registra
 - **Entonces** responde 201 y la devuelve completa
-- **Y cuando** tiene 201 caracteres o no es texto, responde 400 con un mensaje que empieza por `descripcion`
+- **Y cuando** tiene 201 caracteres o no es texto, responde 400 con un mensaje que empieza por `description`
 
 #### CA-RF06-35 — Montos válidos
 
@@ -330,7 +330,7 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 - **Dado** un monto de 0, negativo, texto, con 3 decimales o de 1.000.000.000.000
 - **Cuando** se registra
-- **Entonces** responde 400 con un mensaje que empieza por `monto` y no se guarda nada
+- **Entonces** responde 400 con un mensaje que empieza por `amount` y no se guarda nada
 
 #### CA-RF06-37 — Fechas inválidas
 
@@ -338,13 +338,13 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 - **Dado** una fecha `20-10-2026`, `2026-02-30`, `2026-10-20T10:00:00Z` o vacía
 - **Cuando** se registra
-- **Entonces** responde 400 con un mensaje que empieza por `fecha` y no se guarda nada
+- **Entonces** responde 400 con un mensaje que empieza por `date` y no se guarda nada
 
 #### CA-RF06-38 — Campos obligatorios
 
 > Agregado en refuerzo · Prueba existente: «falta el campo obligatorio %s»
 
-- **Dado** un registro al que le falta `tipo`, `monto`, `fecha`, `categoriaId` o `metodoPago`
+- **Dado** un registro al que le falta `type`, `amount`, `date`, `categoryId` o `paymentMethod`
 - **Cuando** se envía
 - **Entonces** responde 400 con un mensaje que empieza por el campo faltante y no se guarda nada
 
@@ -352,7 +352,7 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 > Agregado en refuerzo · Prueba existente: «informa varios problemas a la vez, uno por campo»
 
-- **Dado** un registro con `tipo`, `monto`, `fecha`, `categoriaId` y `metodoPago` inválidos a la vez
+- **Dado** un registro con `type`, `amount`, `date`, `categoryId` y `paymentMethod` inválidos a la vez
 - **Cuando** se envía
 - **Entonces** responde 400 con un mensaje por cada campo
 
@@ -360,7 +360,7 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 > Agregado en refuerzo · Prueba existente: «rechaza el campo %s: el cliente no lo decide…»
 
-- **Dado** un registro que incluye `usuarioId`, `clasificacionFlujo`, `tarjetaId`, `deudaId`, `id`, `creadaEn` o `categoria`
+- **Dado** un registro que incluye `userId`, `flowType`, `cardId`, `debtId`, `id`, `createdAt` o `category`
 - **Cuando** se envía
 - **Entonces** responde 400 con un mensaje que menciona el campo (se rechaza, no se ignora) y no se guarda nada
 
@@ -368,52 +368,52 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 > Agregado en refuerzo · Prueba existente: «responde 400 … si la categoría no existe / es de otro usuario / es de otro tipo»
 
-- **Dado** una `categoriaId` que no existe, que es personalizada de otro usuario, o cuyo tipo no coincide con el del movimiento
+- **Dado** una `categoryId` que no existe, que es personalizada de otro usuario, o cuyo tipo no coincide con el del movimiento
 - **Cuando** se registra
-- **Entonces** responde 400 con un mensaje que empieza por `categoriaId` y no se guarda nada
+- **Entonces** responde 400 con un mensaje que empieza por `categoryId` y no se guarda nada
 
 #### CA-RF06-42 — Sin sesión válida
 
 > Agregado en refuerzo · Prueba existente: «responde 401 %s y no guarda nada»
 
 - **Dado** una petición sin token o con un token que no emitió este backend
-- **Cuando** se envía `POST /transacciones`
+- **Cuando** se envía `POST /transactions`
 - **Entonces** responde 401 con `message` "Sesión inválida o vencida" y no se guarda nada
 
 ### RF-07 — Método de pago
 
 #### CA-RF07-01 — Métodos aceptados
 
-> Agregado en refuerzo · **Prueba nueva** (hoy solo se ejercita EFECTIVO y TRANSFERENCIA; DEBITO no)
+> Agregado en refuerzo · **Prueba nueva** (hoy solo se ejercita CASH y TRANSFER; DEBIT no)
 
-- **Dado** un registro válido con `metodoPago` `EFECTIVO`, `DEBITO` o `TRANSFERENCIA`
+- **Dado** un registro válido con `paymentMethod` `CASH`, `DEBIT` o `TRANSFER`
 - **Cuando** se envía
 - **Entonces** responde 201 con ese método
 
 #### CA-RF07-02 — La tarjeta de crédito no es un método de la transacción
 
-> Agregado en refuerzo · Prueba existente: «método de pago TARJETA_CREDITO» y «el mensaje de TARJETA_CREDITO explica…»
+> Agregado en refuerzo · Prueba existente: «método de pago CREDIT_CARD» y «el mensaje de CREDIT_CARD explica…»
 
-- **Dado** un registro con `metodoPago` `TARJETA_CREDITO`
+- **Dado** un registro con `paymentMethod` `CREDIT_CARD`
 - **Cuando** se envía
-- **Entonces** responde 400 con el mensaje "metodoPago debe ser EFECTIVO, DEBITO o TRANSFERENCIA; las compras con tarjeta de crédito se registran en el módulo de tarjetas" y no se guarda nada
+- **Entonces** responde 400 con el mensaje "paymentMethod debe ser CASH, DEBIT o TRANSFER; las compras con tarjeta de crédito se registran en el módulo de tarjetas" y no se guarda nada
 
 #### CA-RF07-03 — Un método desconocido
 
 > Agregado en refuerzo · Prueba existente: «método de pago desconocido»
 
-- **Dado** un registro con `metodoPago` `CHEQUE`
+- **Dado** un registro con `paymentMethod` `CHEQUE`
 - **Cuando** se envía
-- **Entonces** responde 400 con un mensaje que empieza por `metodoPago`
+- **Entonces** responde 400 con un mensaje que empieza por `paymentMethod`
 
-### RF-08 — Editar un movimiento (`PATCH /transacciones/:id`)
+### RF-08 — Editar un movimiento (`PATCH /transactions/:id`)
 
 #### CA-RF08-01 — Cambia solo lo que se envía
 
 > Agregado en refuerzo · Prueba existente: «cambia solo lo que se envía y devuelve la transacción completa…»
 
 - **Dado** una transacción propia ordinaria
-- **Cuando** se envía `PATCH` con solo `monto`
+- **Cuando** se envía `PATCH` con solo `amount`
 - **Entonces** responde 200 con la transacción completa y actualizada, con su categoría; los demás campos no cambian
 
 #### CA-RF08-02 — Todos los campos a la vez
@@ -421,7 +421,7 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 > Agregado en refuerzo · Prueba existente: «edita todos los campos a la vez…»
 
 - **Dado** una transacción propia
-- **Cuando** se envían `tipo`, `monto`, `fecha`, `categoriaId`, `metodoPago` y `descripcion`
+- **Cuando** se envían `type`, `amount`, `date`, `categoryId`, `paymentMethod` y `description`
 - **Entonces** responde 200 y todos quedan actualizados
 
 #### CA-RF08-03 — Cambiar de egreso a ingreso
@@ -429,31 +429,31 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 > Agregado en refuerzo · Prueba existente: «permite cambiar un egreso a ingreso (RF-08)…»
 
 - **Dado** un egreso propio
-- **Cuando** se envía `tipo` `INGRESO` junto con una categoría de ingreso
+- **Cuando** se envía `type` `INCOME` junto con una categoría de ingreso
 - **Entonces** responde 200 con el movimiento convertido en ingreso
 
 #### CA-RF08-04 — Cambiar el tipo sin enviar categoría
 
-> Agregado en refuerzo · Prueba existente: «al cambiar el tipo sin enviar categoría responde 400…» (solo comprueba que empiece por `categoriaId`) · **Prueba nueva:** el texto exacto
+> Agregado en refuerzo · Prueba existente: «al cambiar el tipo sin enviar categoría responde 400…» (solo comprueba que empiece por `categoryId`) · **Prueba nueva:** el texto exacto
 
 - **Dado** un egreso propio
-- **Cuando** se envía solo `tipo` `INGRESO`
-- **Entonces** responde 400 con el mensaje "categoriaId es obligatorio al cambiar el tipo: envía una categoría del nuevo tipo" y el movimiento no cambia
+- **Cuando** se envía solo `type` `INCOME`
+- **Entonces** responde 400 con el mensaje "categoryId es obligatorio al cambiar el tipo: envía una categoría del nuevo tipo" y el movimiento no cambia
 
 #### CA-RF08-05 — Categoría no disponible o de otro tipo
 
-> Agregado en refuerzo · Prueba existente: «responde 400 si la categoría es de otro tipo / de otro usuario / inexistente / de egreso al cambiar a ingreso» (solo comprueba que empiece por `categoriaId`) · **Prueba nueva:** el texto exacto
+> Agregado en refuerzo · Prueba existente: «responde 400 si la categoría es de otro tipo / de otro usuario / inexistente / de egreso al cambiar a ingreso» (solo comprueba que empiece por `categoryId`) · **Prueba nueva:** el texto exacto
 
 - **Dado** una transacción propia
-- **Cuando** se envía `categoriaId` de otro tipo, personalizada de otro usuario o inexistente, con o sin `tipo`; o `tipo` y una categoría que no es del nuevo tipo
-- **Entonces** responde 400 con el mensaje "categoriaId debe ser una categoría general o tuya del mismo tipo que el movimiento" (no el de CA-RF08-04) y el movimiento no cambia
+- **Cuando** se envía `categoryId` de otro tipo, personalizada de otro usuario o inexistente, con o sin `type`; o `type` y una categoría que no es del nuevo tipo
+- **Entonces** responde 400 con el mensaje "categoryId debe ser una categoría general o tuya del mismo tipo que el movimiento" (no el de CA-RF08-04) y el movimiento no cambia
 
 #### CA-RF08-06 — Cambiar solo la categoría
 
 > Agregado en refuerzo · Prueba existente: «cambia solo la categoría a otra del mismo tipo»
 
 - **Dado** una transacción propia
-- **Cuando** se envía solo una `categoriaId` del mismo tipo
+- **Cuando** se envía solo una `categoryId` del mismo tipo
 - **Entonces** responde 200 con la nueva categoría
 
 #### CA-RF08-07 — Dejar la descripción vacía
@@ -461,7 +461,7 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 > Agregado en refuerzo · Prueba existente: «permite dejar la descripción vacía»
 
 - **Dado** una transacción con descripción
-- **Cuando** se envía `descripcion` igual a `""`
+- **Cuando** se envía `description` igual a `""`
 - **Entonces** responde 200 y la descripción queda vacía
 
 #### CA-RF08-08 — Un cuerpo vacío
@@ -476,7 +476,7 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 > Agregado en refuerzo · Prueba existente: «%s responde 400 con un mensaje que empieza por el campo y no cambia nada»
 
-- **Dado** un `PATCH` con monto 0, monto con 3 decimales, fecha inexistente o con otro formato, tipo desconocido, método `TARJETA_CREDITO`, descripción de más de 200 caracteres o categoría que no es un id
+- **Dado** un `PATCH` con monto 0, monto con 3 decimales, fecha inexistente o con otro formato, tipo desconocido, método `CREDIT_CARD`, descripción de más de 200 caracteres o categoría que no es un id
 - **Cuando** se envía
 - **Entonces** responde 400 con un mensaje que empieza por el campo y no cambia nada
 
@@ -484,7 +484,7 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 > Agregado en refuerzo · Prueba existente: «rechaza el campo %s…» (en la edición)
 
-- **Dado** un `PATCH` que incluye `usuarioId`, `clasificacionFlujo`, `tarjetaId`, `deudaId`, `id`, `creadaEn` o `categoria`
+- **Dado** un `PATCH` que incluye `userId`, `flowType`, `cardId`, `debtId`, `id`, `createdAt` o `category`
 - **Cuando** se envía
 - **Entonces** responde 400 con un mensaje que menciona el campo
 
@@ -492,7 +492,7 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 > Agregado en refuerzo · Prueba existente: «un id que no es válido responde 400» (edición)
 
-- **Dado** una ruta `PATCH /transacciones/abc`
+- **Dado** una ruta `PATCH /transactions/abc`
 - **Cuando** se envía
 - **Entonces** responde 400
 
@@ -508,7 +508,7 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 > Agregado en refuerzo · Prueba existente: «DINERO_RECIBIDO / ABONO_DEUDA / PAGO_TARJETA» (edición)
 
-- **Dado** una transacción propia con `clasificacionFlujo` `DINERO_RECIBIDO`, `ABONO_DEUDA` o `PAGO_TARJETA`
+- **Dado** una transacción propia con `flowType` `BORROWED_MONEY`, `DEBT_PAYMENT` o `CARD_PAYMENT`
 - **Cuando** se intenta editar
 - **Entonces** responde 409 con el mensaje "Esta transacción la genera otro módulo (tarjetas o deudas) y no se puede modificar desde aquí" y no cambia
 
@@ -528,14 +528,14 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 - **Cuando** el usuario edita una suya
 - **Entonces** solo esa cambia
 
-### RF-08 — Eliminar un movimiento (`DELETE /transacciones/:id`)
+### RF-08 — Eliminar un movimiento (`DELETE /transactions/:id`)
 
 #### CA-RF08-16 — Eliminar una transacción propia
 
 > Agregado en refuerzo · Prueba existente: «elimina la transacción (204, sin cuerpo) y no toca las demás»
 
 - **Dado** una transacción propia ordinaria
-- **Cuando** se envía `DELETE /transacciones/:id`
+- **Cuando** se envía `DELETE /transactions/:id`
 - **Entonces** responde 204 sin cuerpo, la transacción desaparece y las demás quedan intactas
 
 #### CA-RF08-17 — Repetir el borrado
@@ -558,7 +558,7 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 > Agregado en refuerzo · Prueba existente: «un id que no es válido responde 400» (DELETE)
 
-- **Dado** una ruta `DELETE /transacciones/abc`
+- **Dado** una ruta `DELETE /transactions/abc`
 - **Cuando** se envía
 - **Entonces** responde 400
 
@@ -578,7 +578,7 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 - **Cuando** se envía
 - **Entonces** responde 401 y no elimina nada
 
-### RF-09 — Fechas pasadas, presentes o futuras, y consulta de movimientos (`GET /transacciones`)
+### RF-09 — Fechas pasadas, presentes o futuras, y consulta de movimientos (`GET /transactions`)
 
 #### CA-RF09-01 — Se acepta cualquier fecha real
 
@@ -590,11 +590,11 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 #### CA-RF09-02 — Forma de la respuesta del listado
 
-> Agregado en refuerzo · Prueba existente: «devuelve la forma acordada: items y siguienteCursor…»
+> Agregado en refuerzo · Prueba existente: «devuelve la forma acordada: items y nextCursor…»
 
 - **Dado** una transacción propia con categoría
-- **Cuando** se consulta `GET /transacciones`
-- **Entonces** responde 200 con exactamente `items` y `siguienteCursor`; cada item trae la categoría completa
+- **Cuando** se consulta `GET /transactions`
+- **Entonces** responde 200 con exactamente `items` y `nextCursor`; cada item trae la categoría completa
 
 #### CA-RF09-03 — Orden del listado
 
@@ -618,14 +618,14 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 - **Dado** una transacción sin categoría, o un usuario sin transacciones
 - **Cuando** lista
-- **Entonces** el item trae `categoria` `null`; sin transacciones, `items` es `[]` y `siguienteCursor` es `null`
+- **Entonces** el item trae `category` `null`; sin transacciones, `items` es `[]` y `nextCursor` es `null`
 
 #### CA-RF09-06 — Filtro Desde/Hasta
 
 > Agregado en refuerzo · Prueba existente: «desde y hasta incluyen los dos extremos», «solo desde», «solo hasta» y «desde igual a hasta trae un solo día»
 
 - **Dado** transacciones en varias fechas
-- **Cuando** se usa `desde` y `hasta` (ambos incluidos), solo uno de los dos, o los dos iguales
+- **Cuando** se usa `from` y `to` (ambos incluidos), solo uno de los dos, o los dos iguales
 - **Entonces** salen las del rango, sin el límite que falta, o las de un solo día
 
 #### CA-RF09-07 — Filtros por tipo, categoría y método, combinables
@@ -638,19 +638,19 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 #### CA-RF09-08 — La carga progresiva recorre todo una sola vez
 
-> Agregado en refuerzo · Prueba existente: «encadenar los cursores recorre todo una sola vez…» (usa `limite=2`) · **Prueba nueva:** con un límite mayor que 2
+> Agregado en refuerzo · Prueba existente: «encadenar los cursores recorre todo una sola vez…» (usa `limit=2`) · **Prueba nueva:** con un límite mayor que 2
 
-- **Dado** 7 transacciones y `limite=3`
-- **Cuando** se encadenan los `siguienteCursor` desde la primera página
-- **Entonces** se recorren las 7 una sola vez, en orden, en 3 páginas (3, 3 y 1) y la última trae `siguienteCursor` `null` (el cursor se arma con la última transacción entregada de la página, no con otra)
+- **Dado** 7 transacciones y `limit=3`
+- **Cuando** se encadenan los `nextCursor` desde la primera página
+- **Entonces** se recorren las 7 una sola vez, en orden, en 3 páginas (3, 3 y 1) y la última trae `nextCursor` `null` (el cursor se arma con la última transacción entregada de la página, no con otra)
 
 #### CA-RF09-09 — Total múltiplo del límite
 
-> Agregado en refuerzo · Prueba existente: «si el total es múltiplo del límite, la última página ya viene con siguienteCursor null»
+> Agregado en refuerzo · Prueba existente: «si el total es múltiplo del límite, la última página ya viene con nextCursor null»
 
-- **Dado** 4 transacciones y `limite=2`
+- **Dado** 4 transacciones y `limit=2`
 - **Cuando** se pide la segunda página
-- **Entonces** trae 2 items y `siguienteCursor` `null`
+- **Entonces** trae 2 items y `nextCursor` `null`
 
 #### CA-RF09-10 — El cursor es estable
 
@@ -665,12 +665,12 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 > Agregado en refuerzo · Prueba existente: «el límite por defecto es 20»
 
 - **Dado** más de 20 transacciones
-- **Cuando** se lista sin `limite`
-- **Entonces** vienen 20 items y un `siguienteCursor`
+- **Cuando** se lista sin `limit`
+- **Entonces** vienen 20 items y un `nextCursor`
 
 #### CA-RF09-12 — Parámetros inválidos
 
-> Agregado en refuerzo · Prueba existente: it.each «parámetros inválidos» (desde/hasta mal formados, `desde` posterior a `hasta`, tipo, categoriaId, metodoPago TARJETA_CREDITO, limite 0, 101, texto y decimal, cursor ajeno, parámetro desconocido)
+> Agregado en refuerzo · Prueba existente: it.each «parámetros inválidos» (from/to mal formados, `from` posterior a `to`, type, categoryId, paymentMethod CREDIT_CARD, limit 0, 101, texto y decimal, cursor ajeno, parámetro desconocido)
 
 - **Dado** cualquiera de esos parámetros inválidos
 - **Cuando** se consulta
@@ -682,16 +682,16 @@ El CRUD ya está implementado y mezclado (paquetes 2.2.1 a 2.2.3) con 167 prueba
 
 - **Dado** el texto de un cursor válido (`<milisegundos>_<id de 24 hex>`) con texto añadido antes o después, antes de codificarlo
 - **Cuando** se envía como `cursor`
-- **Entonces** responde 400 con el mensaje "cursor no es válido: usa el siguienteCursor de la página anterior"; solo un cursor exacto se acepta
+- **Entonces** responde 400 con el mensaje "cursor no es válido: usa el nextCursor de la página anterior"; solo un cursor exacto se acepta
 
 #### CA-RF09-14 — Sin sesión válida al listar
 
 > Agregado en refuerzo · Prueba existente: «sin sesión válida responde 401»
 
-- **Dado** un `GET /transacciones` sin sesión válida
+- **Dado** un `GET /transactions` sin sesión válida
 - **Cuando** se envía
 - **Entonces** responde 401 con `message` "Sesión inválida o vencida"
 
 ### Mutantes equivalentes (no se persiguen)
 
-- `transacciones.service.ts` línea 78 (`Object.values(dto).every(...)`): por HTTP solo llega un cuerpo vacío o con valores definidos, y en ambos casos el resultado es idéntico; solo difiere con claves `undefined`, que JSON no envía.
+- `transactions.service.ts` línea 78 (`Object.values(dto).every(...)`): por HTTP solo llega un cuerpo vacío o con valores definidos, y en ambos casos el resultado es idéntico; solo difiere con claves `undefined`, que JSON no envía.

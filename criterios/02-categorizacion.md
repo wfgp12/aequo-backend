@@ -2,9 +2,9 @@
 
 Estado: Borrador
 
-## Paquete 2.3.4 — Pruebas de categorización (`GET`, `POST`, `PATCH` y `DELETE /categorias`)
+## Paquete 2.3.4 — Pruebas de categorización (`GET`, `POST`, `PATCH` y `DELETE /categories`)
 
-El CRUD de categorías ya está implementado y mezclado (paquetes 2.3.1 a 2.3.3) con sus pruebas en `src/categorias/` (`categorias.integration.spec.ts`, `categoria.schema.spec.ts` y `categorias-semilla.spec.ts`), que no llevan ID de criterio. Estos criterios se redactaron **a posteriori** para dar trazabilidad: cada uno indica la **prueba existente** que lo cubre, y los que traen **prueba nueva** salen de huecos que dejó Stryker (`categorias.service.ts` 86,96 %, `categorias-semilla.service.ts` 92,31 %). Todos están marcados como "Agregado en refuerzo" y necesitan la aprobación del desarrollador. Las pruebas existentes no se renombran ni se tocan; solo se hace más fiel el modelo `aggregate` del arnés (ver CA-RF10-11).
+El CRUD de categorías ya está implementado y mezclado (paquetes 2.3.1 a 2.3.3) con sus pruebas en `src/categories/` (`categories.integration.spec.ts`, `category.schema.spec.ts` y `category-seeder.spec.ts`), que no llevan ID de criterio. Estos criterios se redactaron **a posteriori** para dar trazabilidad: cada uno indica la **prueba existente** que lo cubre, y los que traen **prueba nueva** salen de huecos que dejó Stryker (`categories.service.ts` 86,96 %, `category-seeder.service.ts` 92,31 %). Todos están marcados como "Agregado en refuerzo" y necesitan la aprobación del desarrollador. Las pruebas existentes no se renombran ni se tocan; solo se hace más fiel el modelo `aggregate` del arnés (ver CA-RF10-11).
 
 Este archivo es aparte de `02-registro.md` para no chocar con la sección del paquete 2.2.6 que está en otra rama.
 
@@ -19,8 +19,8 @@ Este archivo es aparte de `02-registro.md` para no chocar con la sección del pa
 > Agregado en refuerzo · Prueba existente: «crea una categoría personalizada del usuario del JWT, con 0 movimientos (201)»
 
 - **Dado** un usuario con sesión
-- **Cuando** envía `POST /categorias` con `nombre` "Mascotas" y `tipo` `EGRESO`
-- **Entonces** responde 201 con exactamente `id`, `nombre`, `tipo`, `esPredeterminada` `false` y `movimientos` `0`; la categoría queda a nombre del usuario de la sesión y con `esRespaldo` `false`
+- **Cuando** envía `POST /categories` con `name` "Mascotas" y `type` `EXPENSE`
+- **Entonces** responde 201 con exactamente `id`, `name`, `type`, `isDefault` `false`, `systemKey` `null` y `entries` `0`; la categoría queda a nombre del usuario de la sesión y con `isFallback` `false`
 
 #### CA-RF10-02 — Los espacios de los extremos se recortan
 
@@ -58,8 +58,8 @@ Este archivo es aparte de `02-registro.md` para no chocar con la sección del pa
 
 > Agregado en refuerzo · Prueba existente: it.each «responde 400 con un mensaje que empieza por el campo»
 
-- **Dado** un nombre vacío, de solo espacios, de más de 40 caracteres o que no es texto; sin nombre; un tipo desconocido o ausente; o los campos `esPredeterminada` o `usuarioId`, que el cliente no decide
-- **Cuando** se envía `POST /categorias`
+- **Dado** un nombre vacío, de solo espacios, de más de 40 caracteres o que no es texto; sin nombre; un tipo desconocido o ausente; o los campos `isDefault`, `systemKey` o `userId`, que el cliente no decide
+- **Cuando** se envía `POST /categories`
 - **Entonces** responde 400 con un mensaje que menciona el campo y no se crea nada
 
 #### CA-RF10-07 — El nombre admite exactamente 40 caracteres
@@ -72,37 +72,37 @@ Este archivo es aparte de `02-registro.md` para no chocar con la sección del pa
 
 #### CA-RF10-08 — El usuario ve las generales y las suyas, nunca las de otro
 
-> Agregado en refuerzo · Prueba existente: «devuelve las generales y las del usuario, nunca las de otro, ordenadas…» y «cada item trae id, nombre, tipo, esPredeterminada y movimientos, y nada interno»
+> Agregado en refuerzo · Prueba existente: «devuelve las generales y las del usuario, nunca las de otro, ordenadas…» y «cada item trae id, name, type, isDefault, systemKey y entries, y nada interno»
 
 - **Dado** categorías generales, propias y de otro usuario
-- **Cuando** consulta `GET /categorias`
-- **Entonces** responde 200 con `items` que incluyen las generales y las propias, ninguna de otro usuario; cada item trae exactamente `id`, `nombre`, `tipo`, `esPredeterminada` y `movimientos`
+- **Cuando** consulta `GET /categories`
+- **Entonces** responde 200 con `items` que incluyen las generales y las propias, ninguna de otro usuario; cada item trae exactamente `id`, `name`, `type`, `isDefault`, `systemKey` (clave estable del sistema, `null` en las personalizadas; ADR-0019) y `entries`
 
 #### CA-RF10-09 — Orden del listado
 
 > Agregado en refuerzo · Prueba existente: «…ordenadas por tipo, generales primero y por nombre» (no detecta que se invierta el criterio de generales primero) · **Prueba nueva:** con varias generales y propias insertadas en desorden
 
 - **Dado** varias categorías generales y personalizadas, de egreso y de ingreso, insertadas en cualquier orden
-- **Cuando** consulta `GET /categorias`
-- **Entonces** salen ordenadas por tipo (`EGRESO` antes que `INGRESO`), dentro de cada tipo las generales antes que las propias, y dentro de cada grupo por nombre ascendente
+- **Cuando** consulta `GET /categories`
+- **Entonces** salen ordenadas por tipo (`EXPENSE` antes que `INCOME`), dentro de cada tipo las generales antes que las propias, y dentro de cada grupo por nombre ascendente
 
 #### CA-RF10-10 — Filtro por tipo
 
-> Agregado en refuerzo · Prueba existente: «el filtro tipo devuelve solo las de ese tipo» y «responde 400 si tipo no es INGRESO ni EGRESO»
+> Agregado en refuerzo · Prueba existente: «el filtro type devuelve solo las de ese tipo» y «responde 400 si type no es INCOME ni EXPENSE»
 
 - **Dado** categorías de ambos tipos
-- **Cuando** consulta con `tipo=EGRESO` o `tipo=INGRESO`
-- **Entonces** salen solo las de ese tipo; con `tipo=OTRO` responde 400 con el mensaje `tipo debe ser INGRESO o EGRESO`
+- **Cuando** consulta con `type=EXPENSE` o `type=INCOME`
+- **Entonces** salen solo las de ese tipo; con `type=OTRO` responde 400 con el mensaje `type debe ser INCOME o EXPENSE`
 
-#### CA-RF10-11 — `movimientos` cuenta solo las transacciones del propio usuario
+#### CA-RF10-11 — `entries` cuenta solo las transacciones del propio usuario
 
 > Agregado en refuerzo · Prueba existente: «movimientos cuenta solo las transacciones del propio usuario»
 
 - **Dado** transacciones propias y de otro usuario en varias categorías
-- **Cuando** consulta `GET /categorias`
+- **Cuando** consulta `GET /categories`
 - **Entonces** cada categoría cuenta solo las transacciones del usuario de la sesión que la usan
 
-> Nota de arnés: hoy el modelo de transacciones en memoria de esa prueba ignora la etapa `$group` de la consulta de agregación, así que la prueba no detecta un `$group` roto. Para esta prueba se hará que el arnés interprete `$group` (agrupa por `$categoriaId` y suma 1) y falle si la consulta es inválida, como haría MongoDB. No cambia lo que espera la prueba.
+> Nota de arnés: hoy el modelo de transacciones en memoria de esa prueba ignora la etapa `$group` de la consulta de agregación, así que la prueba no detecta un `$group` roto. Para esta prueba se hará que el arnés interprete `$group` (agrupa por `$categoryId` y suma 1) y falle si la consulta es inválida, como haría MongoDB. No cambia lo que espera la prueba.
 
 #### CA-RF10-12 — Sin sesión válida
 
@@ -114,9 +114,9 @@ Este archivo es aparte de `02-registro.md` para no chocar con la sección del pa
 
 #### CA-RF10-13 — El esquema de la categoría
 
-> Agregado en refuerzo · Prueba existente: `categoria.schema.spec.ts` (dueño opcional, ADR-002; tipo `INGRESO` o `EGRESO`; nombre obligatorio, recortado, de 1 a 40 caracteres; `esPredeterminada` y `esRespaldo` en `false` por defecto; índice por usuario y tipo; colección `categorias`)
+> Agregado en refuerzo · Prueba existente: `category.schema.spec.ts` (dueño opcional, ADR-002; tipo `INCOME` o `EXPENSE`; nombre obligatorio, recortado, de 1 a 40 caracteres; `isDefault` y `isFallback` en `false` por defecto; `systemKey` en `null` por defecto; índice por usuario y tipo; colección `categories`)
 
-- **Dado** el esquema de Mongoose de `Categoria`
+- **Dado** el esquema de Mongoose de `Category`
 - **Cuando** se validan documentos
 - **Entonces** se cumplen esas reglas: el dueño es opcional y vale `null` por defecto (así se representan las generales), y una categoría nueva es personalizada
 
@@ -127,8 +127,8 @@ Este archivo es aparte de `02-registro.md` para no chocar con la sección del pa
 > Agregado en refuerzo · Prueba existente: «renombra una categoría personalizada y devuelve su conteo de movimientos»
 
 - **Dado** una personalizada propia "Mascotas" con 1 movimiento
-- **Cuando** envía `PATCH /categorias/:id` con `nombre` `  Mascotas y veterinario `
-- **Entonces** responde 200 con el nombre recortado, el mismo `tipo` y `movimientos` 1
+- **Cuando** envía `PATCH /categories/:id` con `name` `  Mascotas y veterinario `
+- **Entonces** responde 200 con el nombre recortado, el mismo `type` y `entries` 1
 
 #### CA-RF11-02 — Cambiar solo mayúsculas o tildes del propio nombre
 
@@ -166,7 +166,7 @@ Este archivo es aparte de `02-registro.md` para no chocar con la sección del pa
 
 > Agregado en refuerzo · Prueba existente: «responde 400: id inválido / nombre vacío / intento de cambiar el tipo» y «responde 400 si el id no es válido» (DELETE)
 
-- **Dado** un id que no es válido, un nombre vacío, o un `tipo` en el cuerpo del `PATCH` (el tipo no se cambia)
+- **Dado** un id que no es válido, un nombre vacío, o un `type` en el cuerpo del `PATCH` (el tipo no se cambia)
 - **Cuando** se envía
 - **Entonces** responde 400 con un mensaje que menciona el campo; para un id inválido en `DELETE`, el mensaje es `["id debe ser un id de categoría válido"]`
 
@@ -177,12 +177,12 @@ Este archivo es aparte de `02-registro.md` para no chocar con la sección del pa
 > Agregado en refuerzo · Prueba existente: «elimina la categoría y reasigna sus movimientos a "Otros egresos" del mismo tipo (204)»
 
 - **Dado** una personalizada de egreso con 2 movimientos propios y otra categoría con 1 movimiento
-- **Cuando** se envía `DELETE /categorias/:id`
+- **Cuando** se envía `DELETE /categories/:id`
 - **Entonces** responde 204 sin cuerpo, la categoría desaparece, los 2 movimientos pasan a "Otros egresos" y el otro no cambia
 
 #### CA-RF12-02 — Una de ingreso reasigna a "Otros ingresos"
 
-> Agregado en refuerzo · Prueba existente: «una categoría de INGRESO reasigna a "Otros ingresos", no a la de egresos»
+> Agregado en refuerzo · Prueba existente: «una categoría de INCOME reasigna a "Otros ingresos", no a la de egresos»
 
 - **Dado** una personalizada de ingreso con un movimiento
 - **Cuando** se elimina
@@ -194,7 +194,7 @@ Este archivo es aparte de `02-registro.md` para no chocar con la sección del pa
 
 - **Dado** un movimiento de otro usuario que usa una categoría (en los datos de prueba)
 - **Cuando** el usuario elimina esa categoría de su lista
-- **Entonces** el movimiento ajeno conserva su `categoriaId`
+- **Entonces** el movimiento ajeno conserva su `categoryId`
 
 #### CA-RF12-04 — Ninguna transacción queda sin categoría
 
@@ -209,7 +209,7 @@ Este archivo es aparte de `02-registro.md` para no chocar con la sección del pa
 > Agregado en refuerzo · Prueba existente: «si falla la reasignación no se elimina la categoría, para poder reintentar»
 
 - **Dado** que la base falla al reasignar los movimientos
-- **Cuando** se envía `DELETE /categorias/:id`
+- **Cuando** se envía `DELETE /categories/:id`
 - **Entonces** responde 500 y la categoría sigue existiendo, para poder repetir la petición
 
 #### CA-RF12-06 — Sin categoría de respaldo no se elimina nada
@@ -217,16 +217,16 @@ Este archivo es aparte de `02-registro.md` para no chocar con la sección del pa
 > Agregado en refuerzo · **Prueba nueva** (hoy esta rama de error no está cubierta)
 
 - **Dado** que no existe la categoría general de respaldo del tipo (error de datos, no del cliente) y una personalizada de egreso con movimientos
-- **Cuando** se envía `DELETE /categorias/:id`
-- **Entonces** responde 500 con `message` "No existe la categoría general de respaldo de EGRESO", la categoría no se elimina y los movimientos no se tocan
+- **Cuando** se envía `DELETE /categories/:id`
+- **Entonces** responde 500 con `message` "No existe la categoría general de respaldo de EXPENSE", la categoría no se elimina y los movimientos no se tocan
 
 #### CA-RF12-07 — Las categorías generales iniciales
 
-> Agregado en refuerzo · Prueba existente: `categorias-semilla.spec.ts`, bloque «Categorías generales iniciales» (cinco de egreso, "Otros ingresos", una de respaldo por tipo, sin nombres repetidos dentro de un tipo, todas válidas según el esquema)
+> Agregado en refuerzo · Prueba existente: `category-seeder.spec.ts`, bloque «Categorías generales iniciales» (cinco de egreso, "Salario" y "Otros ingresos" de ingreso, una de respaldo por tipo, sin nombres repetidos dentro de un tipo, todas válidas según el esquema)
 
 - **Dado** la lista de categorías generales con las que arranca una base vacía
 - **Cuando** se revisa
-- **Entonces** hay exactamente una de respaldo por tipo ("Otros egresos" y "Otros ingresos"), ningún nombre se repite dentro de un mismo tipo sin distinguir mayúsculas, y todas cumplen el esquema
+- **Entonces** hay exactamente una de respaldo por tipo ("Otros egresos" y "Otros ingresos"), ningún nombre se repite dentro de un mismo tipo sin distinguir mayúsculas, todas cumplen el esquema y cada una trae su `systemKey` (Alimentación `FOOD`, Transporte `TRANSPORT`, Hogar `HOME`, Salud `HEALTH`, Otros egresos `OTHER_EXPENSES`, Salario `SALARY`, Otros ingresos `OTHER_INCOME`); son siete categorías, y `systemKey` solo existe en las generales (las personales llevan `null`)
 
 #### CA-RF12-08 — La siembra al arrancar
 
@@ -234,7 +234,7 @@ Este archivo es aparte de `02-registro.md` para no chocar con la sección del pa
 
 - **Dado** una base sin categorías generales (y, en otro caso, con alguna)
 - **Cuando** arranca la aplicación
-- **Entonces** siembra las generales sin dueño y predeterminadas; si ya existe alguna general, no siembra nada (repetir el arranque no duplica ni pisa los cambios del administrador)
+- **Entonces** siembra las generales sin dueño, predeterminadas y con su `systemKey`; si ya existe alguna general, no siembra nada (repetir el arranque no duplica ni pisa los cambios del administrador)
 
 #### CA-RF12-09 — La siembra deja constancia
 
@@ -246,6 +246,6 @@ Este archivo es aparte de `02-registro.md` para no chocar con la sección del pa
 
 ### Mutantes equivalentes (no se persiguen)
 
-- `categorias.service.ts` línea 19 (`.trim()` y `toLocaleLowerCase` → `toLocaleUpperCase` en `normalizar`): los nombres ya llegan recortados (el DTO y el esquema lo hacen) y comparar en mayúsculas o minúsculas da el mismo resultado.
-- `categorias.service.ts` línea 56 (`{ sensitivity: 'base' }` → `{}`): solo cambia el orden entre dos nombres que difieran únicamente en mayúsculas o tildes, y la unicidad por nombre normalizado (CA-RF10-03 a CA-RF10-05) impide que coexistan.
-- `categorias.service.ts` línea 108 (`obtenerPorIds` pide todas las categorías en vez de las indicadas): solo cambia cuántas trae la base, no el resultado, porque quien llama busca por id.
+- `categories.service.ts` línea 19 (`.trim()` y `toLocaleLowerCase` → `toLocaleUpperCase` en `normalize`): los nombres ya llegan recortados (el DTO y el esquema lo hacen) y comparar en mayúsculas o minúsculas da el mismo resultado.
+- `categories.service.ts` línea 56 (`{ sensitivity: 'base' }` → `{}`): solo cambia el orden entre dos nombres que difieran únicamente en mayúsculas o tildes, y la unicidad por nombre normalizado (CA-RF10-03 a CA-RF10-05) impide que coexistan.
+- `categories.service.ts` línea 108 (`findByIds` pide todas las categorías en vez de las indicadas): solo cambia cuántas trae la base, no el resultado, porque quien llama busca por id.

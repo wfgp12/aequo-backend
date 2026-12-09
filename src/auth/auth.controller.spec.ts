@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { crearValidationPipe } from '../common/validation-pipe.js';
+import { createValidationPipe } from '../common/validation-pipe.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 
@@ -10,25 +10,25 @@ describe('POST /auth/login', () => {
   const login = vi.fn();
 
   beforeAll(async () => {
-    const modulo = await Test.createTestingModule({
+    const testingModule = await Test.createTestingModule({
       controllers: [AuthController],
       providers: [{ provide: AuthService, useValue: { login } }],
     }).compile();
-    app = modulo.createNestApplication();
-    app.useGlobalPipes(crearValidationPipe());
+    app = testingModule.createNestApplication();
+    app.useGlobalPipes(createValidationPipe());
     await app.init();
   });
 
   afterAll(() => app.close());
 
   it('responde 200 con el resultado del servicio', async () => {
-    const respuesta = { accessToken: 'jwt', expiresIn: 86400, usuario: { id: '1' } };
-    login.mockResolvedValue(respuesta);
+    const response = { accessToken: 'jwt', expiresIn: 86400, user: { id: '1' } };
+    login.mockResolvedValue(response);
 
     await request(app.getHttpServer())
       .post('/auth/login')
       .send({ idToken: 'token' })
-      .expect(200, respuesta);
+      .expect(200, response);
     expect(login).toHaveBeenCalledWith('token');
   });
 
