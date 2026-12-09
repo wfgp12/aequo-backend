@@ -1647,3 +1647,106 @@ Escenario: deuda de A con «Juan Pérez», sin interés, con un préstamo de 500
 - **Total:** 14 criterios.
 - **Criterios aprobados que cambian:** ninguno (D4) hasta la propuesta A (2026-12-06), que cambia CA-RF37-33 y CA-RF37-29 de 6.2.1 y agrega CA-RF37-38 a CA-RF37-41; y el cambio del 2026-12-07 (opción A), que reescribe CA-RF35-05 de 6.1.2 (el préstamo que choca al crear la deuda se suma a ella en lugar de responder `409`). El total no cambia: CA-RF35-05 pertenece a 6.1.2.
 - **Pendiente de decisión del desarrollador:** D1 a D4; el límite de montos de D1 (garantizado hasta mil millones) y la numeración (los criterios de la carrera van como `CA-RF35-xx`, «Agregar montos a un préstamo existente», no como `CA-RF34-xx`).
+
+---
+
+## Paquete 6.2.3 — Pruebas de deudas y abonos (RF-34 a RF-38)
+
+Estado: **Aprobado** por el desarrollador el 2026-12-08, con D1 de 6.2.3 = (b) y D2 de 6.2.3 = (a).
+
+### Alcance
+
+Criterio de la EDT: «Las pruebas alcanzan la cobertura mínima del Plan de Calidad» (cobertura ≥ 80 % en servicios; *mutation score* ≥ 75 % en los archivos de lógica). El módulo ya tiene sus pruebas (6.1.1 a 6.1.3, 6.2.1, 6.2.4); este paquete solo cierra los huecos que dejan pasar comportamientos reales. No repite criterios existentes ni agrega pruebas de pantallas (las del frontend son del otro repositorio).
+
+### Medición de partida (2026-12-08, `develop` d981182)
+
+Cobertura de `npx vitest run src/deudas --coverage` (450 pruebas, todas pasan), limitada a `src/deudas`:
+
+| Archivo | Sentencias | Ramas | Funciones | Líneas | Sin cubrir |
+|---|---|---|---|---|---|
+| `deudas.service.ts` | 100 % | 98,38 % | 100 % | 100 % | rama de la línea 121 (`valorInteres ?? 0` cuando solo llega `tipoInteres`): CA-RF36-22 |
+| `saldo-deuda.ts` | 100 % | 100 % | 100 % | 100 % | — |
+| `deudas.controller.ts` | 100 % | 100 % | 100 % | 100 % | — |
+| `deuda.schema.ts` | 100 % | 87,5 % | 100 % | 100 % | línea 37: rama del decorador, sin comportamiento observable |
+| `dto/abono-respuesta.dto.ts`, `dto/deuda-respuesta.dto.ts` | 100 % | 50 % | 100 % | 100 % | ramas de metadatos de decoradores, sin comportamiento observable |
+
+Todos los archivos superan el 80 %. Mutantes vivos de `deudas.service.ts` (Stryker del 2026-12-07, 95,0 %), tratados abajo.
+
+### Valores de la hoja del promotor
+
+En `../docs` no hay valores de la hoja de cálculo para deudas: ADR-013 y ADR-014 nombran la hoja «Deudas» de Numbers, pero sin cifras; el único caso de referencia documentado es el de tarjetas («Televisor», $1.254.700 a 12 cuotas con E.A. 29,21 %), que no aplica a deudas (la tasa de una deuda es mensual simple, D10 de 6.1.2). En `criterios/` tampoco hay. Las cifras de 6.1.3 (incluidos T6 y F3, que usan 1.254.700 solo como monto) siguen calculadas a mano.
+
+> Decisión aprobada (2026-12-08): **(b)**. Se cierra el paquete con las cifras de 6.1.3, que **no están contrastadas con la hoja del promotor**.
+>
+> **D1 de 6.2.3 — Contrastar con la hoja del promotor.** (a) **Recomendada:** el desarrollador comparte uno o dos casos reales de su hoja «Deudas» (préstamo con tasa y con monto fijo, abonos con fecha, fecha de consulta y saldo que da la hoja) y se agregan aquí como criterios de `GET /deudas`; si la hoja calcula distinto (por ejemplo, interés compuesto o por días), eso es una decisión nueva sobre 6.1.3, no una prueba. (b) Cerrar el paquete con las cifras de 6.1.3 y dejar anotado que no están contrastadas.
+
+### Mutantes descartados (equivalentes o no observables)
+
+- **El error al crear la deuda que no es un objeto** (`esClaveDuplicada` sin `?.`): Mongoose nunca rechaza con `null` ni `undefined`, y aun así los dos caminos terminan en `500`. Equivalente; no se persigue.
+- **Tope de reintentos del préstamo (5 frente a 6, `<` frente a `<=`):** cambia cuántas veces se reintenta por dentro, no el resultado: tras el último intento responde el mismo `409` `DEUDA_REGISTRO_SIMULTANEO` sin guardar nada (CA-RF35-05). Fijar el número exacto sería probar un detalle interno. Equivalente.
+- **No liberar nunca la fila de la deuda** (la condición de limpieza forzada a `false`, o el bloque vaciado): la fila queda en memoria, pero cada tarea sigue esperando a la anterior y el resultado de toda petición es el mismo. Solo se nota en el consumo de memoria. Equivalente.
+- **El orden por acreedor de `GET /deudas`:** ya lo cubre CA-RF34-23 (exige `Ana`, `pedro`, `Zoe`, en ese orden). El mutante que sobrevive en esa línea no es el del acreedor: es el desempate por id (`_id: -1` a `+1`), que se trata en CA-RF34-40.
+
+En cambio, **liberar la fila mientras hay otra tarea esperando** (la condición forzada a `true`, o `===` cambiado por `!==`) sí cambia el resultado con tres peticiones: CA-RF37-42.
+
+### Escenario base
+
+El de 6.2.1: usuario A con sesión, «hoy» es el 2026-11-27 (UTC, sin `X-Zona-Horaria`), deuda de «Juan Pérez» con un préstamo del 2026-11-10. «No se guarda nada» significa ni transacciones nuevas ni cambios en las existentes ni en la deuda.
+
+## RF-36 — Interés al sumar un préstamo
+
+### CA-RF36-21 — El mismo valor con otro tipo de interés se rechaza
+
+- **Dado** una deuda activa de A con «Juan Pérez» en `TASA` `0,02` y un préstamo; y, en un caso aparte, una deuda activa de A con «Juan Pérez» en `MONTO_FIJO` `1` y un préstamo
+- **Cuando** A registra un préstamo a «Juan Pérez» con `MONTO_FIJO` `0,02` (primer caso) o con `TASA` `1` (segundo caso)
+- **Entonces** cada uno responde `409` `DEUDA_INTERES_DISTINTO` con el mensaje «Ya tienes una deuda activa con esa persona con otro interés: no indiques el interés o envía el mismo» (contrato de 6.1.2, línea 290 de este archivo) y no se guarda nada: la deuda conserva su tipo y su valor y su único préstamo. Los dos cuerpos son válidos: enviados a una persona sin deuda, responden `201`
+
+> Precisa CA-RF36-14 (D5 de 6.1.2: una deuda tiene un solo interés, tipo y valor): los casos aprobados siempre cambiaban el valor, así que nunca se comprobó que el tipo también se compare. Todas las rutas de suma (la directa, el choque al crear de CA-RF35-05 y la carrera de CA-RF35-09) pasan por la misma comparación; basta la suma directa.
+
+### CA-RF36-22 — Solo `tipoInteres` `SIN_INTERES` sobre una deuda sin intereses se suma
+
+- **Dado** una deuda activa de A con «Juan Pérez», `SIN_INTERES` y `valorInteres` `0`, con un préstamo
+- **Cuando** A registra un préstamo a «Juan Pérez» con `"tipoInteres": "SIN_INTERES"` y sin `valorInteres`
+- **Entonces** responde `201` con `deudaCreada` `false` y la misma `deuda.id`; la deuda sigue en `SIN_INTERES` `0` y tiene dos préstamos
+
+> Precisa CA-RF36-13: el valor omitido cuenta como 0 (D5 de 6.1.2, como ya pasa con solo `valorInteres` `0`).
+
+## RF-37 — Escrituras seguidas sobre la misma deuda
+
+### CA-RF37-42 — Tres abonos seguidos a la misma deuda se atienden de uno en uno
+
+- **Dado** la deuda base sin interés con un préstamo de 500000 (saldo 500.000)
+- **Cuando** A envía, cada uno con su propia `Idempotency-Key` (el segundo y el tercero tienen el mismo cuerpo), un abono de 100000; mientras se atiende, otro de 300000; y cuando el primero ya respondió y el segundo todavía se está atendiendo, un tercero de 300000
+- **Entonces** el primero responde `201` con `saldo` 400000, el segundo `201` con `saldo` 100000 y el tercero `409` `ABONO_EXCEDE_SALDO` sin guardar nada; la deuda queda activa con dos abonos (400000 abonados) y `GET /deudas` muestra `saldo` 100000
+
+Lo que hace determinista el caso (parte del criterio):
+
+- el primer abono se detiene en el guardado de su transacción y el segundo se lanza entonces; el primero solo se suelta cuando el segundo ya está esperando en la fila de la deuda (sin operaciones en la base);
+- la detención del segundo se arma desde el inicio pero atrapa solo la **segunda** creación de transacción (la suya), no la del primero: armarla después de que el primero responde no sería determinista, porque el turno del segundo empieza al terminar el servicio del primero, antes de que su respuesta llegue al cliente;
+- el tercero se lanza **después** de que el primero respondió;
+- detiene al segundo en el guardado de su transacción, **después** de que leyó el saldo;
+- la prueba comprueba que esa detención ocurrió (el segundo estaba detenido en ese punto cuando se lanzó el tercero); si no ocurrió, la prueba falla en lugar de pasar sin cruzar las peticiones.
+
+> Precisa CA-RF37-19 (D12 de 6.2.1: las escrituras sobre una misma deuda van en fila): con dos peticiones ya se probó; con una tercera que llega cuando la primera terminó, debe seguir esperando a la segunda. El helper `cruzar` detiene una sola petición en su primera operación, así que el arnés se amplía en `test/deudas/`.
+
+## RF-34 — Orden de las deudas
+
+### CA-RF34-40 — Dos deudas del mismo acreedor registradas a la misma hora
+
+- **Dado** dos deudas de A con «Ana» con la misma hora de registro (`createdAt`), sembradas así en la base: primero la activa y después la saldada, que tiene el id mayor
+- **Cuando** A consulta `GET /deudas`
+- **Entonces** sale primero la saldada (id mayor) y después la activa, al revés del orden en que se sembraron
+
+> Decisión aprobada (2026-12-08): **(a)**. A igual acreedor y hora de registro, primero la deuda de id mayor.
+>
+> **D2 de 6.2.3 — Desempate de deudas a igual acreedor y hora.** CA-RF34-23 (D7 de 6.1.2) solo dice «a igual nombre, la creada más recientemente primero»; no dice qué pasa a igual hora. (a) **Recomendada:** la de id mayor primero, la misma regla que CA-RF38-12 aprobó para préstamos y abonos (el id crece con el orden de creación). (b) No fijarlo: es casi imposible fuera de datos sembrados (dos deudas del mismo acreedor en el mismo milisegundo) y el mutante se deja como no relevante; se quita este criterio.
+
+## Índice de criterios del paquete 6.2.3
+
+- **RF-36:** CA-RF36-21 y CA-RF36-22.
+- **RF-37:** CA-RF37-42.
+- **RF-34:** CA-RF34-40 (D2 de 6.2.3 (a)).
+- **Total:** 4 criterios.
+- **Criterios aprobados que cambian:** ninguno; los cuatro precisan criterios aprobados (CA-RF36-13, CA-RF36-14, CA-RF37-19, CA-RF34-23).
+- **Decisiones:** D1 de 6.2.3 (b) y D2 de 6.2.3 (a), aprobadas el 2026-12-08.
+- **Pruebas:** `src/deudas/deudas-refuerzo.integration.spec.ts`.
