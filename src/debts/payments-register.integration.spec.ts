@@ -33,7 +33,7 @@ describe('POST /debts/:debtId/payments: registrar un abono (integración)', () =
     const { status, body } = await e.pay(debtId, e.basePayment());
 
     expect(status).toBe(201);
-    expect(Object.keys(body).sort()).toEqual(['payment', 'debt']);
+    expect(Object.keys(body).sort()).toEqual(['debt', 'payment']);
     expect(Object.keys(body.payment).sort()).toEqual(PAYMENT_KEYS);
     expect(body.payment).toMatchObject({
       amount: 100000,

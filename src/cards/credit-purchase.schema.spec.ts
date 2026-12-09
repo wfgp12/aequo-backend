@@ -353,7 +353,7 @@ describe('Esquema de Compra con tarjeta de crédito', () => {
       expect(purchase.interestFreeSingleInstallment).toBe(false);
     });
 
-    it('CA-RF28-02 el tipo vale COMPRA si no se indica', () => {
+    it('CA-RF28-02 el tipo vale PURCHASE si no se indica', () => {
       const purchase = new PurchaseModel(validData());
 
       expect(purchase.validateSync()).toBeUndefined();
@@ -367,7 +367,7 @@ describe('Esquema de Compra con tarjeta de crédito', () => {
       },
     );
 
-    it('CA-RF28-04 la enumeración del tipo tiene exactamente COMPRA y AVANCE', () => {
+    it('CA-RF28-04 la enumeración del tipo tiene exactamente PURCHASE y CASH_ADVANCE', () => {
       const values = [
         ...(
           CreditPurchaseSchema.path('type') as unknown as {

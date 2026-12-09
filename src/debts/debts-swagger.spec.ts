@@ -65,10 +65,10 @@ describe('Swagger de las deudas y los préstamos', () => {
       | { properties?: Record<string, unknown> }
       | undefined;
     expect(Object.keys(schema?.properties ?? {}).sort()).toEqual([
-      'creditor',
-      'description',
-      'date',
       'amount',
+      'creditor',
+      'date',
+      'description',
       'interestType',
       'interestValue',
     ]);
@@ -138,7 +138,7 @@ describe('Swagger de las deudas y los préstamos', () => {
     expect(hasHeader(op, 'Idempotency-Key')).toBe(true);
     expect(hasHeader(op, 'X-Time-Zone')).toBe(true);
     const schema = resolver(op?.requestBody?.content?.['application/json']?.schema);
-    expect(Object.keys(schema?.properties ?? {}).sort()).toEqual(['description', 'date', 'amount']);
+    expect(Object.keys(schema?.properties ?? {}).sort()).toEqual(['amount', 'date', 'description']);
     for (const field of ['amount', 'date', 'description']) documented(schema?.properties?.[field], field);
   });
 
@@ -146,7 +146,7 @@ describe('Swagger de las deudas y los préstamos', () => {
     const op = operation('post', PAYMENTS_PATH) as { responses: Record<string, any> } | undefined;
     const schema = schemaOf(op?.responses['201']);
 
-    expect(Object.keys(schema?.properties ?? {}).sort()).toEqual(['payment', 'debt']);
+    expect(Object.keys(schema?.properties ?? {}).sort()).toEqual(['debt', 'payment']);
     const payment = resolver(schema?.properties?.payment);
     for (const field of ['id', 'amount', 'date', 'description', 'createdAt']) {
       documented(payment?.properties?.[field], `payment.${field}`);

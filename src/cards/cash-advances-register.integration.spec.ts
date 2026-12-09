@@ -16,7 +16,7 @@ import {
 describe('POST /tarjetas/:cardId/avances: registrar un avance (integración)', () => {
   const e = usePurchasesEnvironment();
 
-  it('CA-RF28-06 registra un avance con la forma de la compra, de tipo AVANCE y con la categoría de respaldo', async () => {
+  it('CA-RF28-06 registra un avance con la forma de la compra, de tipo CASH_ADVANCE y con la categoría de respaldo', async () => {
     const visa = await e.seedCard({
       name: 'Visa',
       effectiveAnnualRate: 0.2921,
