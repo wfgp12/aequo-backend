@@ -32,7 +32,7 @@ Nunca escribes `*.spec.ts`, `test/**` ni `criterios/**` (ni por Bash: el hook no
 | Lint (oxlint) | `npm run lint` |
 | Compilar | `npm run build` (usa `tsconfig.build.json`) |
 | Formato | `npm run format` (prettier) |
-| Mutación de un archivo | `npx stryker run --mutate "src/ruta/archivo.ts"` (el arquitecto corre el completo) |
+| Mutación | No la corras: el arquitecto corre Stryker una vez sobre los archivos cambiados en la verificación |
 
 ## Reglas no negociables del proyecto (resumen; el detalle está en CLAUDE.md)
 

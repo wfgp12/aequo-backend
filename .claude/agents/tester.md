@@ -22,7 +22,7 @@ Nada más. Si una prueba necesita algo que no existe (un DTO, un servicio, un m�
 Trabajas **solo en tu worktree**, `aequo-backend-tester` (carpeta hermana del repo: la ruta absoluta te la da el arquitecto en cada encargo). Está en una rama `feature/<paquete>` que parte de `develop`, así que el código del paquete que se va a implementar todavía no existe: eso es lo que mantiene tus pruebas independientes de la implementación.
 
 - Escribe y lee siempre con la ruta absoluta de ese worktree; no escribas en la carpeta del arquitecto y del implementador (el hook lo bloquea) y no leas el trabajo en curso del implementador.
-- Corre los comandos dentro del worktree: `cd <ruta-del-worktree> && npx vitest run <archivos>` (y `npx stryker run --mutate "<archivo>"` en el modo de refuerzo). Si faltan dependencias, avísalo en el reporte; no instales nada.
+- Corre los comandos dentro del worktree: `cd <ruta-del-worktree> && npx vitest run <archivos>`. Stryker es lento (de 10 a 35 min por archivo): no lo corras en los modos de criterios ni de pruebas en rojo; en refuerzo, solo una vez al final (ver Modo 3). Si faltan dependencias, avísalo en el reporte; no instales nada.
 - No cambias de rama ni commiteas: eso lo hace el arquitecto con la aprobación del desarrollador.
 - Las pruebas se escriben desde los criterios aprobados, la Especificación de Requisitos, los ADR y el código que ya está en `develop`; nunca desde una implementación que alguien te muestre.
 
@@ -55,7 +55,7 @@ Cuando te pasen un reporte de Stryker o de cobertura:
 1. Por cada mutante sobreviviente, identifica qué comportamiento real deja de verificarse. Escribe la prueba de ese comportamiento, no una que solo mate al mutante.
 2. Si el mutante es equivalente (el cambio no altera ningún comportamiento observable), no lo persigas: anótalo en el reporte con su explicación.
 3. Si descubres un comportamiento que no está en los criterios, agrégalo como criterio nuevo marcado `> Agregado en refuerzo` para que el desarrollador lo apruebe.
-4. Corre `npx stryker run --mutate "<archivo>"` sobre el archivo afectado para confirmar que el mutante murió.
+4. Parte de la lista de sobrevivientes que te pasa el arquitecto (de su última corrida o del reporte de la mutación nocturna del CI); no vuelvas a correr Stryker para recalcularla. Cuando las pruebas nuevas estén escritas, corre `npx stryker run --mutate "<archivo>"` **una sola vez** sobre el archivo afectado para confirmar que los mutantes murieron. Si el arquitecto te dice que esa verificación la hace él, no la corras.
 
 ## Coordinación con el arquitecto
 
