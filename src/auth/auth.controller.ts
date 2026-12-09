@@ -8,13 +8,13 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import {
-  ErrorInternoDto,
-  ErrorNoAutorizadoDto,
-  ErrorValidacionDto,
-} from '../common/dto/error-respuesta.dto.js';
+  InternalErrorDto,
+  UnauthorizedErrorDto,
+  ValidationErrorDto,
+} from '../common/dto/error-response.dto.js';
 import { AuthService } from './auth.service.js';
-import { Publica } from './decoradores.js';
-import { LoginRespuestaDto } from './dto/login-respuesta.dto.js';
+import { Public } from './decorators.js';
+import { LoginResponseDto } from './dto/login-response.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 
 @ApiTags('auth')
@@ -22,7 +22,7 @@ import { LoginDto } from './dto/login.dto.js';
 export class AuthController {
   constructor(@Inject(AuthService) private readonly auth: AuthService) {}
 
-  @Publica()
+  @Public()
   @Post('login')
   @HttpCode(200)
   @ApiOperation({
@@ -39,30 +39,30 @@ Intercambia el **ID Token de Firebase** por un **JWT propio** de la app. No requ
 
 **Reglas a tener en cuenta**
 - El body debe ser exactamente \`{ "idToken": "..." }\`. Un campo extra o un \`idToken\` que no sea texto responde \`400\` sin llegar a Firebase.
-- El primer login **crea** al usuario; los siguientes lo **recuperan** y no sobrescriben sus datos. Repetir el login devuelve el mismo \`usuario.id\` (el JWT sí cambia).
-- \`usuario.nombre\` nunca viene vacío: si la cuenta de Google no tiene nombre, se usa la parte del correo antes de la \`@\`.
+- El primer login **crea** al usuario; los siguientes lo **recuperan** y no sobrescriben sus datos. Repetir el login devuelve el mismo \`user.id\` (el JWT sí cambia).
+- \`user.name\` nunca viene vacío: si la cuenta de Google no tiene nombre, se usa la parte del correo antes de la \`@\`.
 - Un ID Token sin correo se rechaza con \`401\`.
 - \`401\` significa que Firebase rechazó el token (malformado, vencido o revocado). Un fallo de red u otro problema ajeno al token responde \`500\`, no \`401\`.
 `.trim(),
   })
   @ApiOkResponse({
-    type: LoginRespuestaDto,
+    type: LoginResponseDto,
     description: 'Sesión iniciada. Guardar `accessToken` y enviarlo en el header Authorization de las demás peticiones.',
   })
   @ApiBadRequestResponse({
-    type: ErrorValidacionDto,
+    type: ValidationErrorDto,
     description:
       'Body inválido: `idToken` ausente, vacío o que no es texto (incluye objetos con operadores como `{ "$ne": null }`), o algún campo desconocido. `message` es un arreglo.',
   })
   @ApiUnauthorizedResponse({
-    type: ErrorNoAutorizadoDto,
+    type: UnauthorizedErrorDto,
     description: 'Firebase rechazó el ID Token (inválido, vencido o revocado) o el token no trae correo. El cliente debe pedir un token nuevo.',
   })
   @ApiInternalServerErrorResponse({
-    type: ErrorInternoDto,
+    type: InternalErrorDto,
     description: 'Fallo inesperado que no es del token: por ejemplo MongoDB o Firebase no disponibles. Reintentar más tarde.',
   })
-  login(@Body() dto: LoginDto): Promise<LoginRespuestaDto> {
+  login(@Body() dto: LoginDto): Promise<LoginResponseDto> {
     return this.auth.login(dto.idToken);
   }
 }

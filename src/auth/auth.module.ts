@@ -3,21 +3,21 @@ import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
-import { Usuario, UsuarioSchema } from '../usuarios/usuario.schema.js';
+import { User, UserSchema } from '../users/user.schema.js';
 import { AuthController } from './auth.controller.js';
-import { AuthService, SESION_SEGUNDOS } from './auth.service.js';
+import { AuthService, SESSION_SECONDS } from './auth.service.js';
 import { firebaseAuthProvider } from './firebase-auth.provider.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { TokenService } from './token.service.js';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([{ name: Usuario.name, schema: UsuarioSchema }]),
+    MongooseModule.forFeature([{ name: User.name, schema: UserSchema }]),
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         secret: config.getOrThrow<string>('JWT_SECRET'),
-        signOptions: { algorithm: 'HS256', expiresIn: SESION_SEGUNDOS },
+        signOptions: { algorithm: 'HS256', expiresIn: SESSION_SECONDS },
         // Solo HS256 al validar: evita tokens con otro algoritmo (por ejemplo "none").
         verifyOptions: { algorithms: ['HS256'] },
       }),
@@ -28,7 +28,7 @@ import { TokenService } from './token.service.js';
     AuthService,
     TokenService,
     firebaseAuthProvider,
-    // Protegido por defecto: toda ruta exige sesión salvo las marcadas con @Publica().
+    // Protegido por defecto: toda ruta exige sesión salvo las marcadas con @Public().
     { provide: APP_GUARD, useClass: JwtAuthGuard },
   ],
   exports: [AuthService, TokenService],

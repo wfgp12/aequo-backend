@@ -5,8 +5,8 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { ES_PUBLICA, type SolicitudAutenticada } from './decoradores.js';
-import { sesionInvalida, TokenService } from './token.service.js';
+import { IS_PUBLIC, type AuthenticatedRequest } from './decorators.js';
+import { invalidSession, TokenService } from './token.service.js';
 
 /**
  * Guard global de sesión. Exige `Authorization: Bearer <accessToken>` en toda ruta que no sea @Publica().
@@ -19,22 +19,22 @@ export class JwtAuthGuard implements CanActivate {
     @Inject(Reflector) private readonly reflector: Reflector,
   ) {}
 
-  async canActivate(contexto: ExecutionContext): Promise<boolean> {
-    const esPublica = this.reflector.getAllAndOverride<boolean | undefined>(ES_PUBLICA, [
-      contexto.getHandler(),
-      contexto.getClass(),
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const isPublic = this.reflector.getAllAndOverride<boolean | undefined>(IS_PUBLIC, [
+      context.getHandler(),
+      context.getClass(),
     ]);
-    if (esPublica) {
+    if (isPublic) {
       return true;
     }
 
-    const solicitud = contexto.switchToHttp().getRequest<SolicitudAutenticada>();
-    const token = solicitud.headers.authorization?.match(/^Bearer\s+(\S+)$/i)?.[1];
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const token = request.headers.authorization?.match(/^Bearer\s+(\S+)$/i)?.[1];
     if (!token) {
-      throw sesionInvalida();
+      throw invalidSession();
     }
 
-    solicitud.usuarioId = (await this.tokens.validar(token)).usuarioId;
+    request.userId = (await this.tokens.validate(token)).userId;
     return true;
   }
 }

@@ -1,0 +1,28 @@
+import { Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+import { CreditPurchase, CreditPurchaseSchema } from '../cards/credit-purchase.schema.js';
+import { IdempotencyModule } from '../idempotency/idempotency.module.js';
+import { Transaction, TransactionSchema } from '../transactions/transaction.schema.js';
+import { CategoriesController } from './categories.controller.js';
+import { CategoriesService } from './categories.service.js';
+import { Category, CategorySchema } from './category.schema.js';
+import { CategorySeeder } from './category-seeder.service.js';
+
+// Registrar el modelo aquí es lo que permite que AuthService.deleteAccount() borre las categorías personales.
+// Se registra también el de Transaction (el mismo esquema) para contar y reasignar movimientos sin que
+// CategoriesModule dependa de TransactionsModule, que a su vez depende de este; y el de CreditPurchase, para
+// reasignar también las compras con tarjeta (RF-12).
+@Module({
+  imports: [
+    IdempotencyModule,
+    MongooseModule.forFeature([
+      { name: Category.name, schema: CategorySchema },
+      { name: Transaction.name, schema: TransactionSchema },
+      { name: CreditPurchase.name, schema: CreditPurchaseSchema },
+    ]),
+  ],
+  controllers: [CategoriesController],
+  providers: [CategoriesService, CategorySeeder],
+  exports: [MongooseModule, CategoriesService],
+})
+export class CategoriesModule {}
