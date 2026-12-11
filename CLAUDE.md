@@ -32,7 +32,7 @@ Contiene **únicamente el backend**: la API REST que gestiona autenticación, mo
 
 Sistema de 3 capas: Cliente React Native + Expo (web en GitHub Pages; Android e iOS en desarrollo) → API REST NestJS (Render) → MongoDB Atlas. Firebase Authentication (proveedor Google) se usa solo para la verificación inicial de identidad: el backend verifica el ID Token de Firebase con `firebase-admin` una única vez, en el login, y a partir de ahí emite y gestiona su propio JWT de sesión (24h, RNF-01) — Firebase no gestiona la sesión de la app (ver ADR-0007). El usuario se identifica por el **UID de Firebase**, no por el correo (ADR-012), para poder agregar Sign in with Apple más adelante sin migrar datos.
 
-**Idioma del código (ADR-0019):** el código, el contrato de la API y los datos están en inglés: carpetas, archivos, clases, métodos, rutas, parámetros, campos JSON, valores de enumeraciones, códigos de error, el header `X-Time-Zone`, las colecciones y los campos de MongoDB. Siguen en español los textos para el usuario (`message` y `action` de los errores, las recomendaciones, los nombres de las categorías del sistema), los comentarios y la prosa de la documentación. La tabla oficial es `../coordinacion/contratos/glosario-ingles.md`; los módulos son `auth, users, categories, transactions, reports, savings, cards, debts, idempotency, common, database`.
+**Idioma del código (ADR-0019):** el código, el contrato de la API y los datos están en inglés: carpetas, archivos, clases, métodos, rutas, parámetros, campos JSON, valores de enumeraciones, códigos de error, el header `X-Time-Zone`, las colecciones y los campos de MongoDB. Siguen en español los textos para el usuario (`message` y `action` de los errores, las recomendaciones, los nombres de las categorías del sistema), los comentarios y la prosa de la documentación. La tabla oficial es `../coordinacion/contratos/glosario-ingles.md`; los módulos son `auth, users, categories, transactions, reports, savings, cards, debts, budgets, idempotency, common, database`.
 
 Dentro del backend, las clases de **entidad** (Mongoose) son deliberadamente anémicas — solo datos. Todo el comportamiento vive en clases de **servicio**, una por módulo funcional (nombres conceptuales; los métodos reales están en el código y en `/api/docs`):
 
@@ -43,7 +43,7 @@ Dentro del backend, las clases de **entidad** (Mongoose) son deliberadamente an�
 - `SavingGoalsService` — create/list/get/update/remove; `SavingsProgressService` — getProgress(period), getCumulative(); `SavingsRecommendationsService` — recomendaciones
 - `CardsService` (tarjetas y cargos), `PurchasesService` (compras y avances), `PaymentsService` (pagos); cálculos puros en `credit-installment.ts` y `card-projection.ts`
 - `DebtsService` — registerLoan(dto), registerPayment(dto), list(), listPayments(debtId), deleteLoan, deletePayment; el saldo lo calcula `calculateDebtBalance` en `debt-balance.ts`
-- `BudgetService` (módulo 7, nombres por definir en su paquete)
+- `BudgetService` (módulo `budgets`, métodos por definir en 7.1.2)
 - `IncomesService` (módulo 7, nombres por definir en su paquete)
 - `IndicatorsService` (módulo 7, nombres por definir en su paquete)
 
@@ -51,7 +51,7 @@ Los diagramas de clases, servicios, MER, modelo lógico y secuencias están en e
 
 ## 5. Modelo de datos (MongoDB)
 
-Doce colecciones: `users`, `transactions`, `categories`, `savinggoals`, `cards`, `creditpurchases`, `recurringcharges`, `debts` y, del módulo 7 (aún sin implementar, nombres finales por fijar en el glosario), presupuestos, obligaciones fijas, ingresos recurrentes y configuración de aportes (campos en el modelo lógico del Documento de Diseño Técnico). Reglas de diseño ya decididas (ver ADR completo en `../docs/adr`):
+Doce colecciones: `users`, `transactions`, `categories`, `savinggoals`, `cards`, `creditpurchases`, `recurringcharges`, `debts`, `budgets`, `fixedobligations` y, aún sin implementar (nombres en el glosario), `recurringincomes` y `contributionsettings` (campos en el modelo lógico del Documento de Diseño Técnico). Una obligación fija pagada referencia exactamente un egreso (`transactionId`) o una compra con tarjeta (`purchaseId`). Reglas de diseño ya decididas (ver ADR completo en `../docs/adr`):
 
 - **ADR-001:** todas las relaciones se implementan por **referencia** (`ObjectId`), nunca por documentos embebidos.
 - **ADR-002:** `categories.userId` es **opcional** (`null` permitido) — existen categorías generales del sistema (ej. "Otros egresos") no asociadas a ningún usuario, junto con categorías personales. No inferir "es del sistema" por la ausencia de usuario: usar el campo explícito `isDefault`. Las generales llevan además `systemKey` (clave estable en inglés para que el cliente las traduzca; `null` en las personales, que el usuario nombra en su idioma).
