@@ -21,6 +21,8 @@ export const ERROR_ACTIONS = {
   DEBT_NOT_FOUND: REFRESH_THE_LIST,
   LOAN_NOT_FOUND: REFRESH_THE_LIST,
   DEBT_PAYMENT_NOT_FOUND: REFRESH_THE_LIST,
+  BUDGET_NOT_FOUND: REFRESH_THE_LIST,
+  OBLIGATION_NOT_FOUND: REFRESH_THE_LIST,
   CATEGORY_IS_DEFAULT: 'Crea una categoría propia si necesitas otra',
   CATEGORY_ALREADY_EXISTS: 'Usa otro nombre o la categoría que ya existe',
   GOAL_ALREADY_EXISTS: 'Edita la meta de ese mes',
@@ -35,6 +37,8 @@ export const ERROR_ACTIONS = {
   DEBT_PAYMENT_EXCEEDS_BALANCE: 'Abona como máximo el saldo pendiente',
   DEBT_SETTLED: 'Esta deuda ya está saldada: no necesita más abonos',
   DEBT_ALREADY_ACTIVE: 'Ya tienes otra deuda activa con esa persona: salda o elimina primero esa deuda',
+  OBLIGATION_ALREADY_PAID: 'Deshaz el pago antes de registrar otro',
+  OBLIGATION_EXPENSE_IN_USE: 'Elige otro egreso o registra uno nuevo',
   IDEMPOTENCY_IN_PROGRESS: 'Espera un momento antes de reintentar',
   IDEMPOTENCY_KEY_REUSED: undefined,
 } satisfies Record<string, string | undefined>;

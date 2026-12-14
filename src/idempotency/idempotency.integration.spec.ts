@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { Logger, type INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { OTHER_USER_ID, TEST_JWT_SECRET, USER_ID } from '../../test/common/helpers.js';
@@ -17,6 +16,7 @@ import { TransactionsModule } from '../transactions/transactions.module.js';
 import { User } from '../users/user.schema.js';
 import { computeFingerprint } from './fingerprint.js';
 import { IdempotencyKey } from './idempotency-key.schema.js';
+import { testingModuleWithBudgetModels } from '../../test/budgets/budgets-collections.js';
 
 const ObjectId = mongoose.Types.ObjectId;
 
@@ -98,7 +98,7 @@ describe('Deduplicación de peticiones con Idempotency-Key (integración: guard 
     vi.stubEnv('JWT_SECRET', TEST_JWT_SECRET);
     keys = new InMemoryIdempotencyKeys();
     transactions = new InMemoryTransactions();
-    const testingModule = await Test.createTestingModule({
+    const testingModule = await testingModuleWithBudgetModels({
       imports: [ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }), AuthModule, TransactionsModule],
     })
       .overrideProvider(getModelToken(User.name))

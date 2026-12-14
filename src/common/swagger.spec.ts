@@ -88,6 +88,10 @@ describe('Documentación Swagger', () => {
     }
   });
 
+  it('CA-RF40-46 registrar una obligación advierte sobre las cuotas de préstamos con personas', () => {
+    expect(document.paths['/fixed-obligations']?.post?.description ?? '').toMatch(/préstamos con personas/i);
+  });
+
   it('cada petición que crea datos (POST con respuesta 201) documenta el header Idempotency-Key', () => {
     for (const { name, op } of operations(document)) {
       if (name.startsWith('POST') && op.responses['201']) {

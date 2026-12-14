@@ -207,3 +207,33 @@ export class ResourceNotFoundErrorDto extends errorBase(404, 'CATEGORY_NOT_FOUND
   })
   message: string;
 }
+
+export class BudgetNotFoundErrorDto extends errorBase(404, 'BUDGET_NOT_FOUND') {
+  @ApiProperty({
+    type: String,
+    example: 'Presupuesto no encontrado',
+    description:
+      'El presupuesto no existe o es de otro usuario: no se distingue a propósito, para no revelar qué ids existen.',
+  })
+  message: string;
+}
+
+export class ObligationNotFoundErrorDto extends errorBase(404, 'OBLIGATION_NOT_FOUND') {
+  @ApiProperty({
+    type: String,
+    example: 'Obligación no encontrada',
+    description:
+      'La obligación no existe o es de otro usuario. Si lo que no existe es la categoría enviada, el código es `CATEGORY_NOT_FOUND`; si es el egreso o la compra que la paga, `TRANSACTION_NOT_FOUND` o `PURCHASE_NOT_FOUND`.',
+  })
+  message: string;
+}
+
+export class ObligationConflictErrorDto extends errorBase(409, 'OBLIGATION_ALREADY_PAID') {
+  @ApiProperty({
+    type: String,
+    example: 'La obligación ya está pagada',
+    description:
+      'Al pagar: `OBLIGATION_ALREADY_PAID` si la obligación ya tiene un pago, u `OBLIGATION_EXPENSE_IN_USE` si el egreso o la compra enviados ya pagan otra obligación.',
+  })
+  message: string;
+}

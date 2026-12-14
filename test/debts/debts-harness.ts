@@ -1,7 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { AuthModule } from '../../src/auth/auth.module.js';
@@ -21,6 +20,7 @@ import { User } from '../../src/users/user.schema.js';
 import { RealInMemoryCategories, InMemoryPurchases, RealInMemoryTransactions } from '../cards/purchases-collections.js';
 import { OTHER_USER_ID, TEST_JWT_SECRET, USER_ID } from '../common/helpers.js';
 import { type Doc, InMemoryCollection, InMemoryIdempotencyKeys } from '../common/in-memory-collection.js';
+import { testingModuleWithBudgetModels } from '../budgets/budgets-collections.js';
 
 /**
  * Arnés de las pruebas de integración de los préstamos recibidos (paquete 6.1.2): la aplicación real de Nest con el
@@ -170,7 +170,7 @@ export function useDebtsEnvironment(): DebtsEnvironment {
       });
     }
 
-    const testingModule = await Test.createTestingModule({
+    const testingModule = await testingModuleWithBudgetModels({
       imports: [
         ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }),
         AuthModule,

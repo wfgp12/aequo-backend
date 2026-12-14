@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { FixedObligation, FixedObligationSchema } from '../budgets/fixed-obligation.schema.js';
 import { CategoriesModule } from '../categories/categories.module.js';
 import { IdempotencyModule } from '../idempotency/idempotency.module.js';
 import { Transaction, TransactionSchema } from '../transactions/transaction.schema.js';
@@ -16,7 +17,8 @@ import { CardsService } from './cards.service.js';
 
 // Registrar los modelos aquí es lo que permite que AuthService.deleteAccount() borre las tarjetas, cargos y compras del usuario.
 // Transaction se lee y se escribe (pagos de una tarjeta y la transacción de dinero recibido de un avance) sin importar
-// TransactionsModule, como hace ReportsModule. CategoriesModule da la validación de la categoría de una compra.
+// TransactionsModule, como hace ReportsModule. FixedObligation, para devolver a pendiente la obligación que pagaba una
+// compra que se elimina (D17). CategoriesModule da la validación de la categoría de una compra.
 @Module({
   imports: [
     IdempotencyModule,
@@ -26,6 +28,7 @@ import { CardsService } from './cards.service.js';
       { name: RecurringCharge.name, schema: RecurringChargeSchema },
       { name: CreditPurchase.name, schema: CreditPurchaseSchema },
       { name: Transaction.name, schema: TransactionSchema },
+      { name: FixedObligation.name, schema: FixedObligationSchema },
     ]),
   ],
   controllers: [CardsController, ChargesController, PurchasesController, PaymentsController],

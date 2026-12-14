@@ -236,6 +236,7 @@ Elimina una compra o un avance propio (RF-33). **Requiere sesión:** header \`Au
 **Reglas a tener en cuenta**
 - Eliminar un **avance** elimina también su transacción de dinero recibido, y solo esa. Si falla una de las dos partes no se borra ninguna y responde \`500\`.
 - Si la tarjeta o la compra no existen, son de otro usuario o la compra es de otra tarjeta, responde \`404\` (también al repetir la petición cuando ya se eliminó).
+- Si la compra pagaba una obligación fija (\`POST /fixed-obligations/:id/payment\`), la obligación vuelve a pendiente.
 - Una tarjeta con compras o avances no se puede eliminar (\`409\` en \`DELETE /cards/:id\`): primero se eliminan sus compras.
 `.trim(),
   })

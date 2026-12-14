@@ -55,7 +55,7 @@ Inside the backend, the **entity** classes (Mongoose) are deliberately anemic �
 - `SavingGoalsService` — create/list/get/update/remove; `SavingsProgressService` — getProgress(period), getCumulative(); `SavingsRecommendationsService` — recommendations
 - `CardsService` (cards and charges), `PurchasesService` (purchases and cash advances), `PaymentsService` (payments); pure calculations in `credit-installment.ts` and `card-projection.ts`
 - `DebtsService` — registerLoan(dto), registerPayment(dto), list(), listPayments(debtId), deleteLoan, deletePayment; the balance is computed by `calculateDebtBalance` in `debt-balance.ts`
-- `BudgetService` (module `budgets`, methods to be defined in 7.1.2)
+- `BudgetsService` — define(userId, dto), list(userId, period), remove(userId, id); `ObligationsService` — create/list/update/remove, pay(userId, id, dto), undoPayment(userId, id); `runReleasingExpense` (`expense-release.ts`) sends a paid obligation back to pending when its expense or purchase is deleted or becomes income (module `budgets`)
 - `IncomesService` (module 7, names to be defined in its package)
 - `IndicatorsService` (module 7, names to be defined in its package)
 

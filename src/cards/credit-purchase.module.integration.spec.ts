@@ -1,6 +1,5 @@
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
 import { AuthModule } from '../auth/auth.module.js';
 import { FIREBASE_AUTH } from '../auth/firebase-auth.provider.js';
 import { Category } from '../categories/category.schema.js';
@@ -11,6 +10,7 @@ import { TEST_JWT_SECRET } from '../../test/common/helpers.js';
 import { RecurringCharge } from './recurring-charge.schema.js';
 import { Card } from './card.schema.js';
 import { CardsModule } from './cards.module.js';
+import { testingModuleWithBudgetModels } from '../../test/budgets/budgets-collections.js';
 
 // Paquete 5.2.1 (RF-26, RF-28): el módulo de tarjetas registra el modelo de las compras.
 describe('CardsModule: registro del modelo CreditPurchase', () => {
@@ -27,7 +27,7 @@ describe('CardsModule: registro del modelo CreditPurchase', () => {
     // El token se arma con el texto, no con la clase, para no depender del archivo del esquema. Si el módulo no registra
     // el modelo, reemplazar un proveedor inexistente no hace nada y `get` falla porque no lo encuentra.
     const purchasesToken = getModelToken('CreditPurchase');
-    const testingModule = await Test.createTestingModule({
+    const testingModule = await testingModuleWithBudgetModels({
       imports: [
         ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }),
         AuthModule,

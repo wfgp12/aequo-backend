@@ -3,7 +3,6 @@ import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { AuthModule } from '../../src/auth/auth.module.js';
@@ -31,6 +30,7 @@ import { InMemoryCards, InMemoryCharges } from '../cards/cards-collections.js';
 import { InMemoryPurchases, RealInMemoryCategories, RealInMemoryTransactions } from '../cards/purchases-collections.js';
 import { OTHER_USER_ID, TEST_JWT_SECRET, USER_ID } from '../common/helpers.js';
 import { type Doc, type InMemoryCollection, InMemoryIdempotencyKeys } from '../common/in-memory-collection.js';
+import { testingModuleWithBudgetModels } from '../budgets/budgets-collections.js';
 
 /**
  * Arnés de las pruebas del formato de errores (paquete 8.3.8): la aplicación real de Nest con todos los módulos de la
@@ -120,7 +120,7 @@ export function useErrorsEnvironment(): ErrorsEnvironment {
     await seedCategory('Otros ingresos', { ...general, type: 'INCOME', isFallback: true, systemKey: 'OTHER_INCOME' });
     const home: Doc = { _id: new ObjectId(homeId), id: homeId };
 
-    const testingModule = await Test.createTestingModule({
+    const testingModule = await testingModuleWithBudgetModels({
       imports: [
         ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }),
         ErrorsModule,

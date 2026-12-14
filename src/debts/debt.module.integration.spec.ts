@@ -1,10 +1,10 @@
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
 import { AppModule } from '../app.module.js';
 import { IdempotencyKey } from '../idempotency/idempotency-key.schema.js';
 import { Transaction } from '../transactions/transaction.schema.js';
 import { DebtsModule } from './debts.module.js';
+import { testingModuleWithBudgetModels } from '../../test/budgets/budgets-collections.js';
 
 // Paquete 6.1.1 (RF-34): el módulo de deudas registra el modelo y la aplicación lo carga.
 describe('DebtsModule', () => {
@@ -12,7 +12,7 @@ describe('DebtsModule', () => {
     const inMemoryDebts = { mark: 'in-memory-debts' };
     // Si el módulo no registra el modelo, reemplazar un proveedor inexistente no hace nada y `get` falla.
     const token = getModelToken('Debt');
-    const testingModule = await Test.createTestingModule({
+    const testingModule = await testingModuleWithBudgetModels({
       imports: [ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }), DebtsModule],
     })
       .overrideProvider(token)

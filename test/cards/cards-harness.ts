@@ -1,7 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { AuthModule } from '../../src/auth/auth.module.js';
@@ -20,6 +19,7 @@ import { OTHER_USER_ID, TEST_JWT_SECRET, USER_ID } from '../common/helpers.js';
 import { type InMemoryCollection, type Doc, InMemoryIdempotencyKeys } from '../common/in-memory-collection.js';
 import { InMemoryPurchases } from './purchases-collections.js';
 import { InMemoryCharges, InMemoryCards } from './cards-collections.js';
+import { testingModuleWithBudgetModels } from '../budgets/budgets-collections.js';
 
 /**
  * Arnés de las pruebas de integración del CRUD de tarjetas y cargos fijos (paquete 5.1.2): la aplicación real de Nest
@@ -134,7 +134,7 @@ export function useCardsEnvironment(): CardsEnvironment {
     const purchases = new InMemoryPurchases();
     const transactions = new InMemoryTransactions();
     const idempotencyKeys = new InMemoryIdempotencyKeys();
-    const testingModule = await Test.createTestingModule({
+    const testingModule = await testingModuleWithBudgetModels({
       imports: [ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }), AuthModule, CardsModule],
     })
       .overrideProvider(getModelToken(User.name))

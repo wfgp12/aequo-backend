@@ -1,7 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { InMemoryPurchases } from '../../test/cards/purchases-collections.js';
@@ -15,6 +14,7 @@ import { Transaction } from '../transactions/transaction.schema.js';
 import { User } from '../users/user.schema.js';
 import { CategoriesModule } from './categories.module.js';
 import { Category } from './category.schema.js';
+import { testingModuleWithBudgetModels } from '../../test/budgets/budgets-collections.js';
 
 const ObjectId = mongoose.Types.ObjectId;
 
@@ -134,7 +134,7 @@ describe('Categorías (integración: guard de sesión real y MongoDB simulado)',
     otherIncome = categories.seed('Otros ingresos', 'INCOME', null, { isFallback: true, systemKey: 'OTHER_INCOME' });
     salary = categories.seed('Sueldo', 'INCOME', null);
 
-    const testingModule = await Test.createTestingModule({
+    const testingModule = await testingModuleWithBudgetModels({
       imports: [ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }), AuthModule, CategoriesModule],
     })
       .overrideProvider(getModelToken(User.name))

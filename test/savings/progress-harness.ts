@@ -1,7 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { SavingsModule } from '../../src/savings/savings.module.js';
@@ -33,6 +32,7 @@ import {
   type Doc,
   InMemoryTransactions,
 } from './in-memory-collections.js';
+import { testingModuleWithBudgetModels } from '../budgets/budgets-collections.js';
 
 /**
  * Arnés de las pruebas de integración del progreso hacia la meta y del ahorro acumulado (paquete 4.3.1): la aplicación
@@ -163,7 +163,7 @@ export function useProgressEnvironment({
     const transactions = new InMemoryTransactions();
     const categories = new InMemoryCategories();
     const purchases = new InMemoryPurchases();
-    const testingModule = await Test.createTestingModule({
+    const testingModule = await testingModuleWithBudgetModels({
       imports: [
         ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }),
         AuthModule,

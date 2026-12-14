@@ -13,7 +13,7 @@ const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
  * Envía la petición y espera a que llegue al servidor, o a que termine si falla antes de llegar. `finished` pasa a
  * `true` cuando hay respuesta (o error).
  */
-export async function launch(e: DebtsEnvironment, req: () => request.Test) {
+export async function launch(e: Pick<DebtsEnvironment, 'app'>, req: () => request.Test) {
   const arrival = once(e.app.getHttpServer(), 'request');
   let finished = false;
   // `then` es lo que envía una petición de supertest.
@@ -61,10 +61,12 @@ export async function cross(
  * Devuelve las respuestas de la primera y luego las de cada una de `others`, en ese orden.
  */
 export async function crossMany(
-  e: DebtsEnvironment,
+  e: Pick<DebtsEnvironment, 'app'>,
   point: { collection: InMemoryCollection; operation: Operation },
   first: () => request.Test,
   others: (() => request.Test)[],
+  // Las colecciones cuyas operaciones se observan; por defecto, las de deudas.
+  collections: InMemoryCollection[] = [(e as DebtsEnvironment).debts, (e as DebtsEnvironment).transactions],
 ) {
   let operations = 0;
   let stopped = false;
@@ -72,7 +74,7 @@ export async function crossMany(
   let notify!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
   const atPoint = new Promise<void>((resolve) => (notify = resolve));
-  for (const collection of [e.debts, e.transactions]) {
+  for (const collection of collections) {
     collection.onOperation = async (operation) => {
       operations++;
       if (stopped || collection !== point.collection || operation !== point.operation) return;

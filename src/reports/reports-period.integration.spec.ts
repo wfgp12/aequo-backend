@@ -1,7 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { AuthModule } from '../auth/auth.module.js';
@@ -14,6 +13,7 @@ import { Transaction } from '../transactions/transaction.schema.js';
 import { TransactionsModule } from '../transactions/transactions.module.js';
 import { User } from '../users/user.schema.js';
 import { ReportsModule } from './reports.module.js';
+import { testingModuleWithBudgetModels } from '../../test/budgets/budgets-collections.js';
 
 const USER_ID = '665f1c2e9b1d4a0012ab34cd';
 const OTHER_USER_ID = '665f1c2e9b1d4a0012ab34ff';
@@ -180,7 +180,7 @@ describe('GET /reports/period (integración: guard de sesión real y MongoDB sim
     transport = categories.add('Transporte', 'EXPENSE');
     paycheck = categories.add('Sueldo', 'INCOME');
 
-    const testingModule = await Test.createTestingModule({
+    const testingModule = await testingModuleWithBudgetModels({
       imports: [
         ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }),
         AuthModule,

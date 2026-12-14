@@ -1,0 +1,590 @@
+# Acceptance criteria — 7. Budget and indicators
+
+Status: 7.1.1 Approved (2026-12-10) · 7.1.2 Approved (2026-12-10)
+
+## Package 7.1.1 — Model the Budget and FixedObligation entities (RF-39, RF-40)
+
+### Scope
+
+**Only the entities** (Mongoose schemas) `Budget` and `FixedObligation` are in, with their indexes and validations, their registration in a `BudgetsModule` imported by the application and, with that, their deletion when the account is deleted. WBS criterion: «The schemas reflect the updated class diagram».
+
+**Not** in: the endpoints and the CRUD, marking as paid or creating the expense (7.1.2), the amount pending payment and budget versus actual (7.1.3), the screens (frontend) and recurring incomes and contributions (7.2). Since there are no endpoints, the 400, 404 (another user's data) and 409 cases belong to 7.1.2, as does checking that the category and the transaction exist, belong to the user and are expenses. Nothing needs a real database, as in 6.1.1: the schemas are tested with `validate()` and `schema.indexes()` (unit tests); the module registration is tested by compiling it with mocked models, and the account deletion (CA-RF39-14 and CA-RF40-24) is an integration test, with the real session guard and in-memory collections.
+
+### Sources
+
+- RF-39: «define a monthly budget per expense category». CU-22: one amount per expense category and month; alternative 2a: «A budget already exists for that category and month: the system updates it».
+- RF-40: «register the month's fixed obligations (for example, rent or utilities) with their budgeted amount and mark them as paid». CU-23: an obligation of the month with budgeted amount and category; when paid it is associated with the expense that paid it (creating it if it does not exist); if the paid amount differs, the expense keeps the actual amount; once paid, it stops adding to the pending amount.
+- Logical model and class diagram (Technical Design Document), in English (ADR-0019): `budgets` = `userId`, `categoryId`, `period` (index), `amount`; `fixedobligations` = `userId`, `categoryId`, `transactionId` (ObjectId or `null`), `period` (index), `description`, `budgetedAmount`, `paid`. The class diagram gives a 0..1 to 0..1 relationship between the obligation and the transaction («is paid with»).
+- ADR-001 (references by `ObjectId`), `CLAUDE.md` (`userId` field, anemic entities), RNF-11 (full precision, amounts in Colombian pesos).
+
+### Naming contract (approved, D1)
+
+- `Budget` and `BudgetSchema` in `src/budgets/budget.schema.ts`; collection `budgets`; `timestamps: true`.
+- `FixedObligation` and `FixedObligationSchema` in `src/budgets/fixed-obligation.schema.ts`; collection `fixedobligations`; `timestamps: true`.
+- `BudgetsModule` in `src/budgets/budgets.module.ts`, which registers the `Budget` and `FixedObligation` models; `AppModule` imports it.
+
+`budgets`:
+
+| Field | Type | Required | Default | Rules |
+|---|---|---|---|---|
+| `userId` | ObjectId, ref `User` | yes | — | |
+| `categoryId` | ObjectId, ref `Category` | yes | — | |
+| `period` | Date | yes | — | day 1 of the month at 00:00 UTC |
+| `amount` | Number | yes | — | finite, greater than 0, no cap (D7) |
+
+`fixedobligations`:
+
+| Field | Type | Required | Default | Rules |
+|---|---|---|---|---|
+| `userId` | ObjectId, ref `User` | yes | — | |
+| `categoryId` | ObjectId, ref `Category` | yes | — | |
+| `period` | Date | yes | — | day 1 of the month at 00:00 UTC |
+| `description` | String | yes | — | trims whitespace, 1 to 100 (D8) |
+| `budgetedAmount` | Number | yes | — | finite, greater than 0, no cap (D7) |
+| `paid` | Boolean | yes | `false` | (D5, D6) |
+| `transactionId` | ObjectId or `null`, ref `Transaction` | no | `null` | cash expense; goes with `paid` (D5) |
+| `purchaseId` | ObjectId or `null`, ref `CreditPurchase` | no | `null` | card purchase; goes with `paid` (D12) |
+
+### Decisions approved by the developer (2026-12-10)
+
+The developer approved option (a), the recommended one, in D1 to D12; the criteria below reflect it. D11 is implemented in 7.1.2.
+
+> Approved decision: **D1 — Names, files and module.** (a) **Recommended:** those of the contract above, a dedicated `budgets` module. (b) `src/budget/` in singular. (c) Two separate modules.
+
+> Approved decision: **D2 — Fields.** (a) **Recommended:** exactly those of the logical model. No due date, payment date, paid amount (it lives in the expense) or automatic monthly repetition: each obligation belongs to a single `period`. (b) Add a due date or repetition: no RF asks for them.
+
+> Approved decision: **D3 — One budget per category and month.** (a) **Recommended:** unique index `{ userId, period, categoryId }` (CU-22 2a); the same index serves to list the month. (b) Only check it in the service: two simultaneous requests would leave two budgets.
+
+> Approved decision: **D4 — Repeated obligations.** (a) **Recommended:** no uniqueness: two «Servicios» in the same month and category are legitimate (like the card's recurring charges); the double tap is already covered by `Idempotency-Key`. (b) Unique per user, month and description, case-insensitive.
+
+> Approved decision: **D5 — Relationship between `paid` and `transactionId`.** (a) **Recommended:** the schema requires that they go together: `paid: true` if and only if there is an associated expense (CU-23 step 3; which references count, in D12). The violation is reported on `paid`. What this requires from 7.1.2 is at the end. (b) Only require that an associated expense implies `paid: true`, and allow «paid» without an expense (contradicts CU-23 and the 7.1.2 criterion). (c) No rule in the schema; the service maintains it. (d) Do not store `paid` and derive it from the reference (contradicts the logical model).
+
+> Approved decision: **D6 — Name of the status.** (a) **Recommended:** `paid`, boolean, like `settled` and `active`. In the glossary `paid` is a number in debts and in the projection, but in other objects. (b) `isPaid`: avoids the ambiguity, especially if 7.1.3 returns a paid sum next to the obligation.
+
+> Approved decision: **D7 — Limits of `amount` and `budgetedAmount`.** (a) **Recommended:** in the schema, a finite number greater than 0, with decimals and no cap (like goals, charges and purchases); in 7.1.2 the DTO applies those of transactions (maximum 999.999.999.999 and 2 decimals), because the obligation ends up as an expense. (b) Admit 0 in the budget («this month I do not want to spend on this category»). (c) Put the cap in the schema too.
+
+> Approved decision: **D8 — `description`.** (a) **Recommended:** required, trimmed, maximum 100 (that of the recurring charges); it fits within the 200 of the expense. (b) Maximum 200, like transactions and purchases. (c) Optional, with empty text by default (the screen would show the category).
+
+> Approved decision: **D9 — An expense pays at most one obligation** (class diagram, 0..1). (a) **Recommended:** partial unique index `{ transactionId: 1 }` that only covers `ObjectId` values, and another equal one for `purchaseId` (D12). (b) Allow one expense to pay several (a single transfer for rent and building administration): contradicts the diagram.
+
+> Approved decision: **D10 — Indexes.** (a) **Recommended:** `{ userId, period }` on obligations (non-unique) and that of D3 on budgets, which already starts with `{ userId, period }`; no standalone `userId` or `period` indexes. (b) Standalone indexes, as the logical model marks them.
+
+> Approved decision: **D11 — Deleting a category used by a budget or obligation** (RF-12). It does not change these schemas; today `CategoriesService.remove()` only reassigns transactions and purchases. (a) **Recommended**, in 7.1.2: the obligations move to the fallback category and the category's budgets **are deleted**. Both operations can be repeated if something fails halfway, which is how `remove()` is designed. Cost: that budgeted amount is lost and «Otros egresos» may look exceeded. (b) Move the budgets to the fallback by adding amounts: retrying would add twice, and reassigning them in bulk collides with the D3 index. (c) Reject the deletion with 409 (breaks RF-12). Either must go into 7.1.2, before there is data pointing to a deleted category.
+
+> Approved decision: **D12 — Obligation paid with a credit card.** A card purchase is not a transaction but a `creditpurchases` document. If only `transactionId` exists, a service paid with a card cannot end up paid and in 7.1.3 it would be added twice to the pending amount (the obligation and the card's estimated payment, RF-41). (a) **Recommended:** add `purchaseId`; `paid: true` if and only if there is **exactly one** of the two references. It departs from the logical model, which would have to be updated. (b) Keep the design and declare that paying an obligation with a card is not supported.
+
+---
+
+## RF-39 — Monthly budget per expense category
+
+### CA-RF39-01 — A valid budget is accepted and keeps its values
+
+- **Given** a valid `userId` and `categoryId`
+- **When** a budget is created with `period` `2026-12` and `amount` 600000
+- **Then** the validation reports no errors and the document has that user and category, `period` `2026-12-01T00:00:00.000Z` and `amount` 600000
+
+### CA-RF39-02 — The document stores only the model's fields
+
+- **Given** the budget schema
+- **When** its fields are listed and a budget is created also sending `spent`, `actualAmount`, `remaining`, `description` and `paid`
+- **Then** the fields are exactly `amount`, `categoryId`, `period` and `userId` (plus `_id`, `__v`, `createdAt` and `updatedAt`) and the extra data does not end up in the document
+
+> Approved decision: D2.
+
+### CA-RF39-03 — Collection and creation and modification dates
+
+- **Given** the budget schema
+- **When** its options are read
+- **Then** the collection is `budgets` and `timestamps` is active
+
+### CA-RF39-04 — User and category are references
+
+- **Given** the budget schema
+- **When** `userId` and `categoryId` are inspected
+- **Then** they are `ObjectId` with a reference to `User` and to `Category` (ADR-001, RF-04)
+
+### CA-RF39-05 — Without a user there is no budget
+
+- **Given** a budget with everything else valid
+- **When** `userId` is missing, is `null` or is `no-es-un-id`
+- **Then** the validation fails only on `userId`
+
+### CA-RF39-06 — Without a category there is no budget
+
+- **Given** a budget with everything else valid
+- **When** `categoryId` is missing, is `null` or is `no-es-un-id`
+- **Then** the validation fails only on `categoryId`
+
+### CA-RF39-07 — The month is required and must be a date
+
+- **Given** a budget with everything else valid
+- **When** `period` is missing, is `null` or is the text `no-es-fecha`
+- **Then** the validation fails only on `period`
+
+### CA-RF39-08 — The month is normalized to day 1 at 00:00 UTC
+
+- **Given** a budget with everything else valid
+- **When** `period` is `2026-12-31`, `2026-12-31T23:59:59.999Z`, `2027-02-28` or `2028-02-29`, and afterwards `2027-01-31` is assigned to one already created
+- **Then** they end up, in order, as `2026-12-01`, `2026-12-01`, `2027-02-01`, `2028-02-01` and `2027-01-01`, all at 00:00 UTC
+
+### CA-RF39-09 — The amount is required and numeric
+
+- **Given** a budget with everything else valid
+- **When** `amount` is missing, is `null` or is the text `abc`
+- **Then** the validation fails only on `amount`
+
+### CA-RF39-10 — An amount of zero, negative or infinite is rejected
+
+- **Given** a budget with everything else valid
+- **When** `amount` is 0, −0,01, −600000 or `Infinity`
+- **Then** the validation fails only on `amount`
+
+> Approved decision: D7.
+
+### CA-RF39-11 — A positive amount is accepted without rounding and without a cap
+
+- **Given** a budget with everything else valid
+- **When** `amount` is 0,01, 119802,13 or 1000000000000
+- **Then** the validation reports no errors and the value stays exactly the same (RNF-11)
+
+> Approved decision: D7.
+
+### CA-RF39-12 — A single budget per user, month and category (CU-22 2a)
+
+- **Given** the budget schema
+- **When** its indexes are read
+- **Then** there is a unique index `{ userId: 1, period: 1, categoryId: 1 }` and it is the only unique index: another month, another category or another user do not collide
+- **And** there are no standalone indexes on `userId` or on `period`
+
+> Approved decision: D3 and D10.
+
+### CA-RF39-13 — The module registers the model and the application loads it
+
+- **Given** `BudgetsModule`
+- **When** the module is compiled and the imports of `AppModule` are reviewed
+- **Then** `BudgetsModule` registers the `Budget` model and `AppModule` imports `BudgetsModule`
+
+> Approved decision: D1.
+
+### CA-RF39-14 — Deleting the account deletes the user's budgets (RF-04)
+
+- **Given** budgets of two months of the user and one of another user
+- **When** the user calls `DELETE /users/me`
+- **Then** it responds 204, theirs are deleted and the other user's one stays intact
+
+---
+
+## RF-40 — Fixed obligations of the month
+
+### CA-RF40-01 — A valid obligation is born pending
+
+- **Given** a valid `userId` and `categoryId`
+- **When** an obligation is created with `period` `2026-12`, `description` «Arriendo» and `budgetedAmount` 1200000, without indicating status or transaction
+- **Then** the validation reports no errors and the document keeps those values, with `period` `2026-12-01T00:00:00.000Z`, `paid` `false`, `transactionId` `null` and `purchaseId` `null`
+
+### CA-RF40-02 — The document stores only the model's fields
+
+- **Given** the obligation schema
+- **When** its fields are listed and one is created also sending `paidAmount`, `paidDate`, `dueDate`, `amount` and `recurring`
+- **Then** the fields are exactly `budgetedAmount`, `categoryId`, `description`, `paid`, `period`, `purchaseId`, `transactionId` and `userId` (plus `_id`, `__v`, `createdAt` and `updatedAt`) and the extra data does not end up in the document: the actual amount belongs to the expense (CU-23 2a)
+
+> Approved decision: D2.
+
+### CA-RF40-03 — Collection and creation and modification dates
+
+- **Given** the obligation schema
+- **When** its options are read
+- **Then** the collection is `fixedobligations` and `timestamps` is active
+
+### CA-RF40-04 — User, category and expense are references
+
+- **Given** the obligation schema
+- **When** `userId`, `categoryId`, `transactionId` and `purchaseId` are inspected
+- **Then** they are `ObjectId` with a reference to `User`, `Category`, `Transaction` and `CreditPurchase` (ADR-001, RF-04)
+
+> Approved decision: D12.
+
+### CA-RF40-05 — Without a user there is no obligation
+
+- **Given** an obligation with everything else valid
+- **When** `userId` is missing, is `null` or is `no-es-un-id`
+- **Then** the validation fails only on `userId`
+
+### CA-RF40-06 — The category is required (CU-23 step 1)
+
+- **Given** an obligation with everything else valid
+- **When** `categoryId` is missing, is `null` or is `no-es-un-id`
+- **Then** the validation fails only on `categoryId`
+
+### CA-RF40-07 — The month is required and must be a date
+
+- **Given** an obligation with everything else valid
+- **When** `period` is missing, is `null` or is the text `no-es-fecha`
+- **Then** the validation fails only on `period`
+
+### CA-RF40-08 — The month is normalized to day 1 at 00:00 UTC
+
+- **Given** an obligation with everything else valid
+- **When** `period` is `2026-12-31`, `2026-12-31T23:59:59.999Z`, `2027-02-28` or `2028-02-29`, and afterwards `2027-01-31` is assigned to one already created
+- **Then** they end up, in order, as `2026-12-01`, `2026-12-01`, `2027-02-01`, `2028-02-01` and `2027-01-01`, all at 00:00 UTC
+
+### CA-RF40-09 — The description is required and is trimmed
+
+- **Given** an obligation with everything else valid
+- **When** `description` is missing, is `null`, empty or only spaces
+- **Then** the validation fails only on `description`; and with «  Arriendo  » it is accepted and ends up as «Arriendo»
+
+> Approved decision: D8.
+
+### CA-RF40-10 — Maximum length of the description
+
+- **Given** an obligation with everything else valid
+- **When** `description` has 100 characters, 100 surrounded by spaces, or 101
+- **Then** the first two are accepted and the 101 one fails only on `description`
+
+> Approved decision: D8.
+
+### CA-RF40-11 — The budgeted amount is required and numeric
+
+- **Given** an obligation with everything else valid
+- **When** `budgetedAmount` is missing, is `null` or is the text `abc`
+- **Then** the validation fails only on `budgetedAmount`
+
+### CA-RF40-12 — An amount of zero, negative or infinite is rejected
+
+- **Given** an obligation with everything else valid
+- **When** `budgetedAmount` is 0, −0,01, −1200000 or `Infinity`
+- **Then** the validation fails only on `budgetedAmount`
+
+> Approved decision: D7.
+
+### CA-RF40-13 — A positive amount is accepted without rounding and without a cap
+
+- **Given** an obligation with everything else valid
+- **When** `budgetedAmount` is 0,01, 119802,13 or 1000000000000
+- **Then** the validation reports no errors and the value stays exactly the same (RNF-11)
+
+> Approved decision: D7.
+
+### CA-RF40-14 — `paid` only admits boolean values
+
+- **Given** an obligation with everything else valid and without a transaction
+- **When** `paid` is `null` or the text `quizás`
+- **Then** the validation fails only on `paid`
+
+> Approved decision: D6.
+
+### CA-RF40-15 — The references to the expense are an id or `null`
+
+- **Given** a pending obligation with everything else valid
+- **When** `transactionId` or `purchaseId` is `null` or is `no-es-un-id`
+- **Then** `null` is accepted and `no-es-un-id` fails only on the field that has it
+
+> Approved decision: D12.
+
+### CA-RF40-16 — A paid obligation carries the expense that paid it, in cash or with a card
+
+- **Given** an obligation with everything else valid
+- **When** `paid` is `true` and it has a valid id only in `transactionId`, or only in `purchaseId`
+- **Then** in both cases the validation reports no errors
+
+> Approved decision: D5 and D12.
+
+### CA-RF40-17 — Paid without an expense is rejected
+
+- **Given** an obligation with everything else valid
+- **When** `paid` is `true` and `transactionId` and `purchaseId` are missing, are `null` or both arrive as `undefined`
+- **Then** the validation fails only on `paid`
+- **And** pending, with both as `undefined`, is accepted
+
+> Approved decision: D5.
+
+### CA-RF40-18 — Pending with an expense is rejected
+
+- **Given** an obligation with everything else valid
+- **When** `paid` is `false` or is not indicated and it has a valid id in `transactionId` or in `purchaseId`
+- **Then** the validation fails only on `paid`
+
+> Approved decision: D5.
+
+### CA-RF40-19 — The rule is kept when modifying a saved obligation
+
+- **Given** a saved pending obligation and another saved one paid with `transactionId`
+- **When** only `paid` is changed to `true` on the first; only `paid` to `false` on the second; only `transactionId` to `null` on the second; and only a `purchaseId` is added to the second (each change separately)
+- **Then** in the four cases the validation fails on `paid`; and changing the fields at the same time (paying, undoing the payment or switching from `transactionId` to `purchaseId`) is accepted
+
+> Approved decision: D5 and D12.
+
+### CA-RF40-20 — Index to query the month's obligations
+
+- **Given** the obligation schema
+- **When** its indexes are read
+- **Then** there is a non-unique index `{ userId: 1, period: 1 }`
+- **And** there are no standalone indexes on `userId` or on `period`
+
+> Approved decision: D10.
+
+### CA-RF40-21 — Two equal obligations in the same month are legitimate
+
+- **Given** the obligation schema
+- **When** its indexes are read
+- **Then** no unique index includes `userId`, `period`, `categoryId` or `description`
+
+> Approved decision: D4.
+
+### CA-RF40-22 — An expense pays at most one obligation
+
+- **Given** the obligation schema
+- **When** its indexes are read
+- **Then** there is a unique index `{ transactionId: 1 }` with partial filter `{ transactionId: { $type: 'objectId' } }` and another unique `{ purchaseId: 1 }` with partial filter `{ purchaseId: { $type: 'objectId' } }`: the pending ones (`null`) do not collide with each other
+- **And** those two are the only unique indexes of the obligation
+
+> Approved decision: D9 and D12.
+
+### CA-RF40-23 — The module registers the model and the application loads it
+
+- **Given** `BudgetsModule`
+- **When** the module is compiled and the imports of `AppModule` are reviewed
+- **Then** `BudgetsModule` registers the `FixedObligation` model and `AppModule` imports `BudgetsModule`
+
+> Approved decision: D1.
+
+### CA-RF40-24 — Deleting the account deletes the user's obligations (RF-04)
+
+- **Given** a pending and a paid obligation of the user, and one of another user
+- **When** the user calls `DELETE /users/me`
+- **Then** it responds 204, the user's two are deleted and the other user's one stays intact
+
+### CA-RF40-25 — Paid with both references at once is rejected
+
+- **Given** an obligation with everything else valid
+- **When** `paid` is `true` and it has a valid id in `transactionId` and another in `purchaseId`
+- **Then** the validation fails only on `paid`
+
+> Approved decision: D12.
+
+---
+
+## Requirements inherited by package 7.1.2
+
+They are not criteria of this package; they must be covered when drafting those of 7.1.2.
+
+- **Do not leave a «paid» obligation without a valid expense.** Today `TransactionsService.remove()` deletes any ordinary transaction and `update()` allows switching an expense to income. With D12 (a), the same happens when deleting the purchase (`PurchasesService.remove()`). In each case the obligation goes back to pending or the operation is rejected.
+- **The schema does not protect query updates** (`updateOne`, `updateMany`, `findOneAndUpdate`): there the D5 rule is maintained by the service.
+- **Marking as paid is conditional on it still being pending**, so that two simultaneous requests do not create two expenses.
+- **No stray expenses:** if the expense is created and the write of the obligation fails, the expense is undone.
+- **The actual amount belongs to the expense** (CU-23 2a): paying a different amount does not change `budgetedAmount`.
+- Which existing expenses can be used to pay (the user's and expenses; whether cash advances, card payments or debt payments are valid) and D11.
+
+---
+
+## Package 7.1.2 — CRUD of budget and obligations (RF-39, RF-40)
+
+Status: Approved (2026-12-10); contract agreed with the frontend (`coordination/contracts/presupuesto.md`)
+
+### Scope
+
+In: the budget and obligation endpoints, marking and unmarking as paid, the inherited requirements above (including D11) and their Swagger documentation. WBS criterion: «A fixed obligation marked as paid is associated with the expense that paid it» (CU-23).
+
+**Not** in: the amount pending payment, budget versus actual or any calculated total or actual value (7.1.3); screens (7.1.4, frontend); copying the budget or the obligations from another month (no RF asks for it). The tests for these criteria are written in this package; 7.1.5 is left to complete the subpackage's coverage.
+
+**Known limit:** paying, deleting the expense and switching it to income write to two collections without a MongoDB transaction; atomicity is by compensation, as in purchases and cash advances. If the process dies, or the compensation itself fails, between the two writes, a stray expense may remain (when paying with `expense`) or a pending obligation with its expense still existing (when deleting it). Never a paid obligation without a valid expense.
+
+### Contract
+
+All routes require a session. Amounts: greater than 0, maximum 999.999.999.999 and 2 decimals (D7). `period` is sent as `YYYY-MM` or `YYYY-MM-DD` (the month counts) and is returned as `YYYY-MM`; in queries it is `YYYY-MM` and required. Dates `YYYY-MM-DD`. It does not use `X-Time-Zone`: no operation depends on «today».
+
+| Route | Input | Success | Own errors |
+|---|---|---|---|
+| `PUT /budgets` | `categoryId`, `period`, `amount` | 200, `Budget` | 400, 404 `CATEGORY_NOT_FOUND` |
+| `GET /budgets` | query `period` | 200, `{ items: Budget[] }` | 400 |
+| `DELETE /budgets/:id` | — | 204 | 400, 404 `BUDGET_NOT_FOUND` |
+| `POST /fixed-obligations` (`Idempotency-Key`) | `categoryId`, `period`, `description`, `budgetedAmount` | 201, `FixedObligation` | 400, 404 `CATEGORY_NOT_FOUND` |
+| `GET /fixed-obligations` | query `period` | 200, `{ items: FixedObligation[] }` | 400 |
+| `PATCH /fixed-obligations/:id` | the four fields of the `POST`, optional, at least one | 200, `FixedObligation` | 400, 404 `OBLIGATION_NOT_FOUND`, `CATEGORY_NOT_FOUND` |
+| `DELETE /fixed-obligations/:id` | — | 204 | 400, 404 `OBLIGATION_NOT_FOUND` |
+| `POST /fixed-obligations/:id/payment` (`Idempotency-Key`) | **exactly one** of `transactionId`, `purchaseId` or `expense` { `amount`, `date`, `paymentMethod`, `description?` } | 201, `FixedObligation` | 400; 404 `OBLIGATION_NOT_FOUND`, `TRANSACTION_NOT_FOUND`, `PURCHASE_NOT_FOUND`; 409 `OBLIGATION_ALREADY_PAID`, `OBLIGATION_EXPENSE_IN_USE` |
+| `DELETE /fixed-obligations/:id/payment` | — | 204 | 400, 404 `OBLIGATION_NOT_FOUND` |
+
+- `Budget`: `{ id, categoryId, period, amount, createdAt, updatedAt }`.
+- `FixedObligation`: `{ id, categoryId, period, description, budgetedAmount, paid, transactionId, purchaseId, payment, createdAt, updatedAt }`.
+- `payment` (D23): `null` if pending; if paid, `{ amount, date, cardId }` of the associated expense, read when responding (not stored). With a transaction, `cardId` is `null`; with a purchase, `amount` is the total value of the purchase (not the installment) and `cardId` is its card.
+- Installments of loans with people (debts module) are not registered as an obligation (D22): their payments cannot pay it.
+- Order of the payment errors (D24): 400 of the body, 404 of the obligation, `OBLIGATION_ALREADY_PAID` and lastly those of the expense.
+- The lists are not paginated, in creation order (the oldest first).
+- New codes and their `action`: `BUDGET_NOT_FOUND` and `OBLIGATION_NOT_FOUND` («Actualiza la lista: puede que ya se haya eliminado»); `OBLIGATION_ALREADY_PAID` («Deshaz el pago antes de registrar otro»); `OBLIGATION_EXPENSE_IN_USE` («Elige otro egreso o registra uno nuevo»).
+- In addition, on all of them: 401 `INVALID_SESSION` and 500 `INTERNAL_ERROR`.
+
+### Decisions approved by the developer (2026-12-10)
+
+> Approved decision: **D13 — Defining the budget** (CU-22 2a: if it exists, it is updated). (a) **Recommended:** a single `PUT /budgets` that creates or replaces per category and month, always 200; repeating it is harmless and needs neither `Idempotency-Key` nor a duplicate code. (b) `POST` + `PATCH`, with 409 on repeating: forces the client to know whether it already exists.
+
+> Approved decision: **D14 — Marking as paid.** (a) **Recommended:** a single `POST …/payment` that associates an existing expense or creates it (`expense`), as CU-23 step 3 says. The created expense is an ordinary expense with the obligation's category and, without `description`, the obligation's. (b) The client creates the expense with `POST /transactions` and then only associates it: two requests and, if the second fails, the expense is left without a paid obligation.
+
+> Approved decision: **D15 — Card payment not yet registered.** (a) **Recommended:** `expense` only creates cash expenses; the purchase is registered beforehand in `POST /cards/:cardId/purchases` and associated with `purchaseId`. (b) Have `…/payment` also create the purchase: repeats card, installments and first payment of the cards module.
+
+> Approved decision: **D16 — Which expenses can be used to pay.** (a) **Recommended:** the user's, and either an `EXPENSE` transaction with `REGULAR` flow, or a purchase of type `PURCHASE`. It is not required that month, category or amount match (December's rent can be paid on November 30). Cash advances, card payments and debt payments are left out (consequence in D22). (b) Additionally require the expense to be of the same month and category as the obligation.
+
+> Approved decision: **D17 — Deleting the associated expense** (or switching it to income). (a) **Recommended:** the operation is done and the obligation goes back to pending. (b) Reject it with 409 until the payment is undone.
+
+> Approved decision: **D18 — Undoing the payment.** (a) **Recommended:** it never deletes the expense, not even the one created by `…/payment` itself (its origin is not stored); to remove it, the expense is deleted, which also leaves the obligation pending (D17). (b) Delete the expense if the system created it: asks for a new field in the schema.
+
+> Approved decision: **D19 — Editing or deleting a paid obligation.** (a) **Recommended:** it is allowed; it does not touch the expense. `paid`, `transactionId` and `purchaseId` only change through `…/payment`. (b) 409 until the payment is undone.
+
+> **D20** — replaced by D23. No change: the totals, the pending amount and the comparison belong to 7.1.3.
+
+> Approved decision: **D21 — Failure when deleting the associated expense** (or when switching it to income). (a) **Recommended:** all or nothing: after the 500, obligation and expense stay as they were. (b) It is accepted that the obligation is left pending and repeating the operation completes it.
+
+> Approved decision: **D22 — Installments of loans with people** (consequence of D16). (a) **Recommended:** they are not registered as an obligation and this is warned about in Swagger and in the contract; if they are registered, they stay pending forever or, paying them with a separate expense in addition to the payment, they deduct twice. (b) Admit debt payments as payment and release the obligation when they are deleted.
+
+> Approved decision: **D23 — Expense data in the obligation.** (a) **Recommended:** the response includes `payment` { `amount`, `date`, `cardId` }, without totals; without that the client cannot show what was paid nor open the purchase. (b) Only the ids until 7.1.3.
+
+> Approved decision: **D24 — Error precedence when paying.** (a) **Recommended:** 404 of the obligation, then `OBLIGATION_ALREADY_PAID`, then those of the expense. (b) Check the expense first and then the obligation's status.
+
+Option (a), the recommended one, was approved in D13 to D19 and D21 to D24; the criteria below reflect it.
+
+### RF-39 — Budget
+
+#### CA-RF39-15 — Define the budget of a category in a month
+- **Given** an expense category, general or the user's, without a budget in `2026-12`
+- **When** it sends `PUT /budgets` with `period` `2026-12` (or `2026-12-31`) and `amount` 600000
+- **Then** it responds 200 with the budget (`period` `2026-12`, without `userId`) and one document of the user is left
+
+#### CA-RF39-16 — Defining it again updates it (CU-22 2a)
+- **Given** a budget of 600000 in `2026-12`
+- **When** `PUT /budgets` is sent for the same category and month with 750000,50, and two simultaneous requests for a category without a budget
+- **Then** it responds 200 with the same `id` and the new amount; in the simultaneous case both respond 200 and a single document is left
+- **And** another month, another category or another user with the same general category have their own budget
+
+#### CA-RF39-17 — Invalid data
+- **When** `categoryId`, `period` or `amount` is missing; `amount` is 0, −1, 1000000000000, 10,123 or text; `period` is `2026-13` or `2026-02-30`; `categoryId` is not an id; there is an extra field (`userId`); or the category is an income one
+- **Then** it responds 400 `VALIDATION_ERROR` and nothing is saved
+- **And** `amount` 0,01 and 999999999999 are accepted
+
+#### CA-RF39-18 — Nonexistent category or one belonging to another user
+- **When** `PUT /budgets` is sent with it
+- **Then** it responds 404 `CATEGORY_NOT_FOUND` and nothing is saved
+
+#### CA-RF39-19 — Query the budgets of a month
+- **Given** budgets of the user in `2026-11` and `2026-12`, and of another user in `2026-12`
+- **When** it calls `GET /budgets?period=2026-12`
+- **Then** it receives only its own of December, in creation order, without spent values; a month without a budget gives `{ items: [] }`
+- **And** without `period`, with `2026-12-01` or `2026-13`, or with an unknown parameter, it responds 400
+
+#### CA-RF39-20 — Delete a budget
+- **When** the user calls `DELETE /budgets/:id` on one of its own
+- **Then** it responds 204 and it is deleted; repeating it, or doing it on one of another user, responds 404 `BUDGET_NOT_FOUND` (the other's stays intact); a malformed id responds 400
+
+### RF-40 — Fixed obligations
+
+#### CA-RF40-26 — Register an obligation
+- **When** it sends `POST /fixed-obligations` with an expense category, `period` `2026-12`, `description` «  Arriendo  » and `budgetedAmount` 1200000
+- **Then** it responds 201 with «Arriendo», `paid` `false`, `transactionId`, `purchaseId` and `payment` `null`; it creates no transaction
+- **And** repeating with the same `Idempotency-Key` does not create another; two equal ones with different keys are two
+
+#### CA-RF40-27 — Invalid data and another user's category
+- **When** on create or edit a required field is missing (only on create), `description` is empty or exceeds 100, `budgetedAmount` violates D7, `period` is wrong (`2026-13`, `2026-02-30`), the category is an income one, a field is sent as `null`, `paid`, `transactionId` or `purchaseId` is sent, or the `PATCH` is empty
+- **Then** it responds 400 and nothing changes; a nonexistent category or one belonging to another user responds 404 `CATEGORY_NOT_FOUND`
+
+#### CA-RF40-28 — Query the obligations of a month
+- **Given** pending and paid obligations of several months, and of another user
+- **When** it calls `GET /fixed-obligations?period=2026-12`
+- **Then** it receives only its own of that month, in creation order, with their status, their reference and `payment` (`null` on the pending ones; `{ amount, date, cardId }` of the expense or of the purchase on the paid ones, D23); the `period` rules are those of CA-RF39-19
+
+#### CA-RF40-29 — Edit, also when paid (D19)
+- **Given** a paid obligation
+- **When** `budgetedAmount`, `description`, `categoryId` or `period` are changed
+- **Then** it responds 200, only what was sent changes, it stays paid with the same reference and the expense does not change
+
+#### CA-RF40-30 — Delete, also when paid (D19)
+- **When** it calls `DELETE /fixed-obligations/:id`
+- **Then** it responds 204; if it was paid, the expense or the purchase is kept
+
+#### CA-RF40-31 — Pay by creating the expense (CU-23 steps 2 and 3, and 2a)
+- **Given** «Arriendo» pending for 1200000
+- **When** it sends `…/payment` with `expense` { `amount` 1250000, `date` `2026-12-05`, `paymentMethod` `TRANSFER` }
+- **Then** it responds 201 with `paid` `true`, `transactionId` of the new expense and `purchaseId` `null`; `budgetedAmount` stays at 1200000
+- **And** a single transaction of the user was created: `EXPENSE`, `REGULAR`, 1250000, that date and method and the obligation's category; its description is the one sent or, if omitted, empty or only spaces, «Arriendo»
+- **And** `payment` is `{ amount: 1250000, date: '2026-12-05', cardId: null }`
+
+#### CA-RF40-32 — Pay with an expense or a purchase that already exists
+- **Given** a pending obligation and an ordinary expense (or a card purchase) of the user, of another month, category and amount
+- **When** it sends its `transactionId` (or `purchaseId`)
+- **Then** it responds 201, it ends up paid with that single reference, nothing is created and the expense or the purchase does not change
+- **And** `payment` carries its amount (on the purchase, the total value), its date and `cardId` (`null` on the transaction)
+
+#### CA-RF40-33 — Invalid payment body
+- **When** none of the three options arrives or two arrive; an id is malformed; in `expense` `amount`, `date` or `paymentMethod` is missing, the amount violates D7, the date is not real, the method is `CREDIT_CARD`, the description exceeds 200 or there is an extra field (`categoryId`)
+- **Then** it responds 400, the obligation stays pending and nothing is created
+
+#### CA-RF40-34 — Expenses that cannot be used (D16)
+- **When** `transactionId` belongs to an income, a debt payment or a card payment, or `purchaseId` belongs to a cash advance
+- **Then** it responds 400 `VALIDATION_ERROR` and the obligation stays pending
+- **And** if the id does not exist or belongs to another user it responds 404 `TRANSACTION_NOT_FOUND` or `PURCHASE_NOT_FOUND`
+
+#### CA-RF40-35 — Already paid, even simultaneously
+- **When** an already paid obligation is paid, or two simultaneous payments arrive with different keys: two `expense`, two different existing ids, or one `expense` and one existing id
+- **Then** one responds 201 (if it was pending) and the surplus one 409 `OBLIGATION_ALREADY_PAID`; no new unassociated transaction is left
+- **And** every expense or purchase that already existed keeps existing unchanged, whether it wins or loses
+
+#### CA-RF40-36 — An expense pays a single obligation (D9)
+- **When** an expense or purchase already used is associated with a second obligation, also simultaneously
+- **Then** it responds 409 `OBLIGATION_EXPENSE_IN_USE`, that obligation stays pending, and the expense and the obligation that already used it do not change
+
+#### CA-RF40-37 — Repetition and failure of the payment
+- **When** the payment is repeated with the same `Idempotency-Key`
+- **Then** it returns the first response (`Idempotent-Replayed: true`) without creating another expense
+- **And** if the expense is created and the write of the obligation fails, it responds 500, the expense is not left, the obligation stays pending and the same key can be retried
+- **And** if what was being associated was an existing expense or purchase and the write fails, it responds 500 and that expense or purchase keeps existing unchanged
+
+#### CA-RF40-38 — Undo the payment (D18)
+- **When** it calls `DELETE …/payment` on one paid with a transaction or with a purchase
+- **Then** it responds 204, it ends up `paid` `false` with both references and `payment` as `null`, and the expense or the purchase is kept and can be used again; on a pending one it also responds 204 without changes
+
+#### CA-RF40-39 — Obligations of another user
+- **When** the user does `PATCH`, `DELETE`, `POST …/payment` or `DELETE …/payment` on an obligation belonging to another user or nonexistent
+- **Then** it responds 404 `OBLIGATION_NOT_FOUND` and nothing changes or is created; a malformed id responds 400
+
+#### CA-RF40-40 — Deleting the expense returns it to pending (D17)
+- **Given** a paid obligation
+- **When** its transaction (`DELETE /transactions/:id`) or its purchase (`DELETE /cards/:cardId/purchases/:id`) is deleted
+- **Then** it responds 204 and the obligation ends up `paid` `false` with both references as `null`; the other obligations do not change
+
+#### CA-RF40-41 — Editing the expense (D17)
+- **When** the associated transaction becomes `INCOME`
+- **Then** the obligation goes back to pending
+- **And** changing its amount, date, category, method or description, or editing the associated purchase, leaves it paid and `payment` shows the new amount and date; a rejected `PATCH` does not change it
+
+#### CA-RF40-42 — A failure when removing the expense changes nothing (D21)
+- **When** one of the writes fails when deleting the associated transaction or purchase, or when switching the transaction to income
+- **Then** it responds 500; the obligation stays paid with its reference and the expense or the purchase stays as it was
+- **And** repeating the operation without the failure completes it (CA-RF40-40 and 41)
+- **And** if after the first completed write all the following ones fail (the compensation too), no obligation is left paid with a nonexistent or income expense; it also holds when paying with `expense`
+
+#### CA-RF40-43 — Delete a category (D11, RF-12)
+- **Given** a personal category with obligations (pending and paid) and budgets of two months, and a budget in «Otros egresos»
+- **When** `DELETE /categories/:id` is called
+- **Then** it responds 204; the obligations move to «Otros egresos» without changing status or references, the category's budgets are deleted, and the «Otros egresos» one and the obligations of other categories do not change
+- **And** if it fails halfway, the category still exists and repeating the request completes the operation
+
+#### CA-RF40-44 — Without a session there is no access
+- **When** any of the nine routes is called without a valid token
+- **Then** it responds 401 `INVALID_SESSION` and nothing changes
+
+#### CA-RF40-45 — Paying while the expense or the obligation is deleted
+- **When** a `transactionId` or `purchaseId` is associated while another request deletes that expense or switches the transaction to income
+- **Then**, when both finish and in any order, no obligation exists that is paid with a nonexistent or income expense
+- **And** if the obligation is deleted while it is paid with `expense`, the payment responds 404 `OBLIGATION_NOT_FOUND` and no stray expense is left
+- **And** if the obligation is edited while it is paid with `expense`, it ends up edited and paid, with a single expense
+
+> Added in the review of the tests (edit during the payment): pending approval.
+
+#### CA-RF40-46 — Warning about loan installments (D22)
+- **When** the description of `POST /fixed-obligations` is consulted in Swagger
+- **Then** it warns that installments of loans with people are not registered as an obligation
+
+#### CA-RF40-47 — Error precedence when paying (D24)
+- **Given** a well-formed body whose expense does not exist or is already in use
+- **When** the obligation belongs to another user or is nonexistent, or is already paid (also if its own expense is sent)
+- **Then** it responds, respectively, 404 `OBLIGATION_NOT_FOUND` and 409 `OBLIGATION_ALREADY_PAID`, never the expense's error
+- **And** with a malformed body it responds 400 before any of them
