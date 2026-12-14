@@ -262,10 +262,18 @@ export class ObligationsService {
         await this.summaryOf(userId, expense),
       );
     } catch (error) {
-      await this.obligations.updateOne(
-        { _id: claimed._id, userId: claimed.userId, ...expense },
-        { $set: PENDING },
-      );
+      // Si la devolución a pendiente también falla, solo se registra: al cliente le llega el error real.
+      await this.obligations
+        .updateOne(
+          { _id: claimed._id, userId: claimed.userId, ...expense },
+          { $set: PENDING },
+        )
+        .catch((restoreError: unknown) =>
+          this.logger.error(
+            `No se pudo devolver a pendiente la obligación ${String(claimed._id)}`,
+            restoreError instanceof Error ? restoreError.stack : restoreError,
+          ),
+        );
       throw error;
     }
   }
@@ -300,6 +308,7 @@ export class ObligationsService {
       if (!transaction)
         throw withCode(
           'TRANSACTION_NOT_FOUND',
+          // Stryker disable next-line StringLiteral: el texto del 404 no es parte del contrato; se fijan code y action.
           new NotFoundException('Transacción no encontrada'),
         );
       if (
@@ -323,6 +332,7 @@ export class ObligationsService {
     if (!purchase)
       throw withCode(
         'PURCHASE_NOT_FOUND',
+        // Stryker disable next-line StringLiteral: el texto del 404 no es parte del contrato; se fijan code y action.
         new NotFoundException('Compra no encontrada'),
       );
     if (purchase.type !== PurchaseType.PURCHASE) {
