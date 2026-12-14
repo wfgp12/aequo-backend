@@ -12,7 +12,7 @@ import {
 import { calculateProjection } from './card-projection.js';
 
 // Paquete 5.3.1 (RF-30, RF-31): total del mes, saldo pendiente y proyección de una tarjeta.
-// Es una función pura: no hay Nest, ni base, ni red. Los valores vienen de criterios/05-tarjetas.md.
+// Es una función pura: no hay Nest, ni base, ni red. Los valores vienen de criteria/05-tarjetas.md.
 describe('Cálculo del total del mes y de la proyección de una tarjeta', () => {
   type Entry = ReturnType<typeof asEntry>;
   type Charge = { value: number; active: boolean };

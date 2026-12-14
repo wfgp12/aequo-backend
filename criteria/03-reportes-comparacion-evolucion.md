@@ -1,6 +1,6 @@
 # Criterios de aceptación — 3 Reportes: comparación entre periodos y evolución
 
-> Identificadores en inglés desde el 2026-12-08 (ADR-0019, `coordinacion/contratos/glosario-ingles.md`): rutas, campos, enumeraciones, códigos, el header `X-Time-Zone` y los nombres de clases y métodos. Los `message` de validación siguen en español y empiezan por el nombre del campo en inglés (`from no puede ser posterior a to`); los textos de las recomendaciones y los nombres de las categorías del sistema también. Los valores del parámetro `type` de la comparación conservan el estilo en minúsculas (`balance`, `income-expenses`, `category`).
+> Identificadores en inglés desde el 2026-12-08 (ADR-0019, `coordination/contracts/glosario-ingles.md`): rutas, campos, enumeraciones, códigos, el header `X-Time-Zone` y los nombres de clases y métodos. Los `message` de validación siguen en español y empiezan por el nombre del campo en inglés (`from no puede ser posterior a to`); los textos de las recomendaciones y los nombres de las categorías del sistema también. Los valores del parámetro `type` de la comparación conservan el estilo en minúsculas (`balance`, `income-expenses`, `category`).
 
 Estado: Aprobado (2026-11-11). La implementación y las pruebas van en dos paquetes: el 3.1.3 (evolución, RF-19) quedó mezclado (PR #40) y este es el 3.1.4 (comparación, RF-15 y RF-16).
 
@@ -235,7 +235,7 @@ Los casos usan `type=balance` salvo que se diga otra cosa.
 - **Cuando** consulta los tres tipos con el mismo rango
 - **Entonces** los tres devuelven los mismos `periods` (`2026-07`, `2026-09`, `2026-10`) en el mismo orden y el mismo `from` y `to`
 
-> Modificado por 3.1.5 (aprobado, F1 (R)): con meses que solo tienen compras con tarjeta, `type=category` los incluye y los otros dos tipos no; ver «CA-RF16-07 (modificado)» en `criterios/03-reportes.md`. Sin compras sigue siendo cierto tal cual.
+> Modificado por 3.1.5 (aprobado, F1 (R)): con meses que solo tienen compras con tarjeta, `type=category` los incluye y los otros dos tipos no; ver «CA-RF16-07 (modificado)» en `criteria/03-reportes.md`. Sin compras sigue siendo cierto tal cual.
 
 ### CA-RF16-08 — Forma estable de la respuesta
 

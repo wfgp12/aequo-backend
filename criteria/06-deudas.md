@@ -1674,7 +1674,7 @@ Todos los archivos superan el 80 %. Mutantes vivos de `debts.service.ts` (Stryke
 
 ### Valores de la hoja del promotor
 
-En `../docs` no hay valores de la hoja de cálculo para deudas: ADR-013 y ADR-014 nombran la hoja «Deudas» de Numbers, pero sin cifras; el único caso de referencia documentado es el de tarjetas («Televisor», $1.254.700 a 12 cuotas con E.A. 29,21 %), que no aplica a deudas (la tasa de una deuda es mensual simple, D10 de 6.1.2). En `criterios/` tampoco hay. Las cifras de 6.1.3 (incluidos T6 y F3, que usan 1.254.700 solo como monto) siguen calculadas a mano.
+En `../docs` no hay valores de la hoja de cálculo para deudas: ADR-013 y ADR-014 nombran la hoja «Deudas» de Numbers, pero sin cifras; el único caso de referencia documentado es el de tarjetas («Televisor», $1.254.700 a 12 cuotas con E.A. 29,21 %), que no aplica a deudas (la tasa de una deuda es mensual simple, D10 de 6.1.2). En `criteria/` tampoco hay. Las cifras de 6.1.3 (incluidos T6 y F3, que usan 1.254.700 solo como monto) siguen calculadas a mano.
 
 > Decisión aprobada (2026-12-08): **(b)**. Se cierra el paquete con las cifras de 6.1.3, que **no están contrastadas con la hoja del promotor**.
 >

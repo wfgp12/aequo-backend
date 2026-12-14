@@ -1,6 +1,6 @@
 # Criterios de aceptación — 4. Ahorro: recomendaciones
 
-> Identificadores en inglés desde el 2026-12-08 (ADR-0019, `coordinacion/contratos/glosario-ingles.md`): rutas, campos, enumeraciones, códigos, el header `X-Time-Zone` y los nombres de clases y métodos. Los `message` de validación siguen en español y empiezan por el nombre del campo en inglés (`from no puede ser posterior a to`); los textos de las recomendaciones y los nombres de las categorías del sistema también. Los valores del parámetro `type` de la comparación conservan el estilo en minúsculas (`balance`, `income-expenses`, `category`).
+> Identificadores en inglés desde el 2026-12-08 (ADR-0019, `coordination/contracts/glosario-ingles.md`): rutas, campos, enumeraciones, códigos, el header `X-Time-Zone` y los nombres de clases y métodos. Los `message` de validación siguen en español y empiezan por el nombre del campo en inglés (`from no puede ser posterior a to`); los textos de las recomendaciones y los nombres de las categorías del sistema también. Los valores del parámetro `type` de la comparación conservan el estilo en minúsculas (`balance`, `income-expenses`, `category`).
 
 Estado: Aprobado (2026-12-01)
 
@@ -10,12 +10,12 @@ Estado: Aprobado (2026-12-01)
 
 Entra **solo el módulo de reglas**: una función pura que recibe las cifras de un mes y devuelve la lista de recomendaciones de ahorro de ese mes. Sin base de datos, sin HTTP, sin servicios de Nest y sin hora del sistema: no sabe qué mes es ni de dónde salen las cifras. **No** entran: el endpoint ni la lectura de las cifras desde las colecciones (paquete 4.2.2), el componente visual (4.2.3), el porcentaje del ingreso comprometido ni el presupuesto (módulo 7), ni las alertas o notificaciones (siguen fuera del alcance, ADR-0015).
 
-Quien llame a la función (el servicio de 4.2.2) es responsable de pasar cifras correctas según ADR-014: `ownIncome` sin `BORROWED_MONEY`, `expenses` de flujo de caja (ordinarios + pagos de tarjeta + abonos a deudas), y el gasto por categoría con las compras con tarjeta en su mes de compra y sin `CARD_PAYMENT` ni `DEBT_PAYMENT`. Esas reglas ya están cubiertas en `criterios/04-ahorro.md` (CA de 4.3.1); aquí no se vuelven a probar.
+Quien llame a la función (el servicio de 4.2.2) es responsable de pasar cifras correctas según ADR-014: `ownIncome` sin `BORROWED_MONEY`, `expenses` de flujo de caja (ordinarios + pagos de tarjeta + abonos a deudas), y el gasto por categoría con las compras con tarjeta en su mes de compra y sin `CARD_PAYMENT` ni `DEBT_PAYMENT`. Esas reglas ya están cubiertas en `criteria/04-ahorro.md` (CA de 4.3.1); aquí no se vuelven a probar.
 
 ### Fuentes
 
 - ADR-0015 (RF-46): las cinco reglas, «si varias categorías se disparan, solo se muestra la de mayor aumento en pesos» y «si los egresos superan el ingreso, no se muestra además "meta en riesgo"». Los detalles (mensajes, casos límite) los fijan estos criterios.
-- `criterios/04-ahorro.md`, paquete 4.3.1 (términos que ya existen y **no se redefinen**): `ownIncome`, `expenses`, `monthSavings = ownIncome − expenses` (puede ser negativo), monto de la meta (`goalAmount`: `targetValue` si es `FIXED_AMOUNT`; `ownIncome × targetValue ÷ 100` si es `PERCENTAGE`) y `available = monthSavings − goalAmount`.
+- `criteria/04-ahorro.md`, paquete 4.3.1 (términos que ya existen y **no se redefinen**): `ownIncome`, `expenses`, `monthSavings = ownIncome − expenses` (puede ser negativo), monto de la meta (`goalAmount`: `targetValue` si es `FIXED_AMOUNT`; `ownIncome × targetValue ÷ 100` si es `PERCENTAGE`) y `available = monthSavings − goalAmount`.
 - RNF-11: los montos se calculan con precisión completa y solo se redondean al presentarlos (aquí, solo en el texto de `message`).
 - `CLAUDE.md` sección 4: `SavingGoalsService.generateRecommendations()` figura en el diseño; este paquete entrega la lógica como función pura y 4.2.2 decide cómo la usa el servicio.
 
@@ -60,7 +60,7 @@ El desarrollador aprobó D1 a D12 con la opción recomendada (R) en todas, texto
 
 ### Contexto de los ejemplos
 
-Salvo que un criterio diga otra cosa, «el mes base» es el de `criterios/04-ahorro.md` (4.3.1): `ownIncome` 3.000.000, `expenses` 2.700.000, `monthSavings` 300.000. Cuando un criterio dice «con meta de 250.000», es `goalAmount` 250.000 (cubierta, `surplus` 50.000). Los criterios de categoría usan ese mes base con meta de 250.000 y `spendingByCategory` solo con las categorías que mencionan, salvo que digan otra cosa. «Lista» es el arreglo que devuelve la función; «exactamente» significa que no trae ninguna otra recomendación.
+Salvo que un criterio diga otra cosa, «el mes base» es el de `criteria/04-ahorro.md` (4.3.1): `ownIncome` 3.000.000, `expenses` 2.700.000, `monthSavings` 300.000. Cuando un criterio dice «con meta de 250.000», es `goalAmount` 250.000 (cubierta, `surplus` 50.000). Los criterios de categoría usan ese mes base con meta de 250.000 y `spendingByCategory` solo con las categorías que mencionan, salvo que digan otra cosa. «Lista» es el arreglo que devuelve la función; «exactamente» significa que no trae ninguna otra recomendación.
 
 ---
 
@@ -288,10 +288,10 @@ Entra **solo el endpoint** `GET /savings/recommendations`: lee las cifras del me
 ### Fuentes
 
 - ADR-0015 (RF-46): «calculadas al consultar y sin guardarse»; ADR-014 (flujo de caja y gasto por categoría).
-- `criterios/04-recommendations.md`, paquete 4.2.1 (D1 a D12): contrato de la entrada y forma de cada recomendación. Los criterios de 4.2.1 dicen que quien llama a la función pasa `ownIncome` sin `BORROWED_MONEY`, `expenses` de flujo de caja y el gasto por categoría según ADR-014; este paquete es ese «quien llama».
-- `criterios/04-ahorro.md`, paquete 4.3.1 (CA-RF22-01 a 25): `GET /savings/progress`, cuyas cifras (`ownIncome`, `expenses`, `monthSavings`, `goalAmount`) y convenciones de mes, zona horaria y errores se reutilizan sin cambios.
-- `criterios/03-reportes.md`, paquete 3.1.2 (CA-RF18): `GET /reports/categories`, de donde sale el gasto por categoría.
-- `criterios/08-errores.md` (8.3.8): formato estándar de errores con `code` y `action`.
+- `criteria/04-recomendaciones.md`, paquete 4.2.1 (D1 a D12): contrato de la entrada y forma de cada recomendación. Los criterios de 4.2.1 dicen que quien llama a la función pasa `ownIncome` sin `BORROWED_MONEY`, `expenses` de flujo de caja y el gasto por categoría según ADR-014; este paquete es ese «quien llama».
+- `criteria/04-ahorro.md`, paquete 4.3.1 (CA-RF22-01 a 25): `GET /savings/progress`, cuyas cifras (`ownIncome`, `expenses`, `monthSavings`, `goalAmount`) y convenciones de mes, zona horaria y errores se reutilizan sin cambios.
+- `criteria/03-reportes.md`, paquete 3.1.2 (CA-RF18): `GET /reports/categories`, de donde sale el gasto por categoría.
+- `criteria/08-errores.md` (8.3.8): formato estándar de errores con `code` y `action`.
 
 ### Contrato propuesto (lo consumirá el frontend en 4.2.3)
 
@@ -550,7 +550,7 @@ Salvo que un criterio diga otra cosa, «el mes base» es `2026-11` del usuario A
 
 ## Revisión por el paquete 3.1.5 — Compras con tarjeta en el gasto por categoría (RF-46)
 
-Estado: **Aprobado** por el desarrollador (decisiones F1 a F4 en la opción (R)). No reescribe lo aprobado: propone qué cambia y agrega criterios nuevos (CA-RF46-64 a 75). El detalle de la regla y las decisiones F1 a F4 están en `criterios/03-reportes.md`, paquete 3.1.5 (en especial: la compra cuenta por su `value` completo en el mes de su `date`; los avances no cuentan; el contrato de las respuestas no cambia, F3).
+Estado: **Aprobado** por el desarrollador (decisiones F1 a F4 en la opción (R)). No reescribe lo aprobado: propone qué cambia y agrega criterios nuevos (CA-RF46-64 a 75). El detalle de la regla y las decisiones F1 a F4 están en `criteria/03-reportes.md`, paquete 3.1.5 (en especial: la compra cuenta por su `value` completo en el mes de su `date`; los avances no cuentan; el contrato de las respuestas no cambia, F3).
 
 ### Qué se revisó y cómo queda
 

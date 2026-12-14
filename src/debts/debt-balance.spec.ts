@@ -1,7 +1,7 @@
 import { calculateDebtBalance } from './debt-balance.js';
 
 // Paquete 6.1.3 (RF-36, RF-38): intereses y saldo de una deuda. Los casos son los de la tabla de
-// criterios/06-deudas.md, con su mismo nombre (S1, T1…). Nada se redondea (RNF-11).
+// criteria/06-deudas.md, con su mismo nombre (S1, T1…). Nada se redondea (RNF-11).
 
 type Kind = 'NO_INTEREST' | 'RATE' | 'FIXED_AMOUNT';
 /** `[amount, date YYYY-MM-DD]`. */

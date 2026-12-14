@@ -8,7 +8,7 @@ import {
 
 /**
  * Comparación entre periodos (RF-15 y RF-16, paquete 3.1.4): `GET /reports/comparison`. Integración con el guard de
- * sesión real y MongoDB simulado. Criterios en `criterios/03-reportes-comparacion-evolucion.md` (CA-RF15-01 a
+ * sesión real y MongoDB simulado. Criterios en `criteria/03-reportes-comparacion-evolucion.md` (CA-RF15-01 a
  * CA-RF15-16 y CA-RF16-01 a CA-RF16-08). Los «datos base» son los de ese archivo.
  */
 describe('GET /reports/comparison (integración: guard de sesión real y MongoDB simulado)', () => {

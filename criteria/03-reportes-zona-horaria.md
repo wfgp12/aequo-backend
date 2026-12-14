@@ -1,12 +1,12 @@
 # Criterios de aceptación — 3 Reportes: zona horaria del "mes actual"
 
-> Identificadores en inglés desde el 2026-12-08 (ADR-0019, `coordinacion/contratos/glosario-ingles.md`): rutas, campos, enumeraciones, códigos, el header `X-Time-Zone` y los nombres de clases y métodos. Los `message` de validación siguen en español y empiezan por el nombre del campo en inglés (`from no puede ser posterior a to`); los textos de las recomendaciones y los nombres de las categorías del sistema también. Los valores del parámetro `type` de la comparación conservan el estilo en minúsculas (`balance`, `income-expenses`, `category`).
+> Identificadores en inglés desde el 2026-12-08 (ADR-0019, `coordination/contracts/glosario-ingles.md`): rutas, campos, enumeraciones, códigos, el header `X-Time-Zone` y los nombres de clases y métodos. Los `message` de validación siguen en español y empiezan por el nombre del campo en inglés (`from no puede ser posterior a to`); los textos de las recomendaciones y los nombres de las categorías del sistema también. Los valores del parámetro `type` de la comparación conservan el estilo en minúsculas (`balance`, `income-expenses`, `category`).
 
 Estado: Borrador
 
 ## Ajuste a RF-13 — El mes actual según la ubicación del usuario
 
-Resuelve la decisión pendiente (4) del paquete 3.1.1 (`criterios/03-reportes.md`): Aequo es web y se usa desde cualquier lugar, así que "el mes actual" es el del lugar donde está el usuario, no el del servidor (que corre en UTC). Ejemplo del problema: el 31 de octubre a las 8 p. m. en Bogotá ya es 1 de noviembre en UTC, y el reporte "del mes actual" saldría de noviembre, vacío.
+Resuelve la decisión pendiente (4) del paquete 3.1.1 (`criteria/03-reportes.md`): Aequo es web y se usa desde cualquier lugar, así que "el mes actual" es el del lugar donde está el usuario, no el del servidor (que corre en UTC). Ejemplo del problema: el 31 de octubre a las 8 p. m. en Bogotá ya es 1 de noviembre en UTC, y el reporte "del mes actual" saldría de noviembre, vacío.
 
 Solo afecta al **mes actual por defecto** (consulta sin `month`, `from` ni `to`). Los movimientos se guardan con el día que el usuario eligió, a medianoche UTC, así que no cambian; y un `month` o un rango explícitos ya son días de calendario, sin zona.
 

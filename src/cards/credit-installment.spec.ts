@@ -5,7 +5,7 @@ import {
 } from './credit-installment.js';
 
 // Paquete 5.2.2 (RF-27): tasa mensual equivalente, cuota fija de una compra a cuotas y mes del último pago.
-// Son funciones puras: no hay Nest, ni base, ni red. Los valores de referencia vienen de criterios/05-tarjetas.md.
+// Son funciones puras: no hay Nest, ni base, ni red. Los valores de referencia vienen de criteria/05-tarjetas.md.
 describe('Cálculo de la cuota de una compra a cuotas', () => {
   const purchase = (changes: Record<string, unknown> = {}) => ({
     value: 1254700,

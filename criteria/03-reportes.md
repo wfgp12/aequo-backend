@@ -1,6 +1,6 @@
 # Criterios de aceptación — 3 Reportes y visualización
 
-> Identificadores en inglés desde el 2026-12-08 (ADR-0019, `coordinacion/contratos/glosario-ingles.md`): rutas, campos, enumeraciones, códigos, el header `X-Time-Zone` y los nombres de clases y métodos. Los `message` de validación siguen en español y empiezan por el nombre del campo en inglés (`from no puede ser posterior a to`); los textos de las recomendaciones y los nombres de las categorías del sistema también. Los valores del parámetro `type` de la comparación conservan el estilo en minúsculas (`balance`, `income-expenses`, `category`).
+> Identificadores en inglés desde el 2026-12-08 (ADR-0019, `coordination/contracts/glosario-ingles.md`): rutas, campos, enumeraciones, códigos, el header `X-Time-Zone` y los nombres de clases y métodos. Los `message` de validación siguen en español y empiezan por el nombre del campo en inglés (`from no puede ser posterior a to`); los textos de las recomendaciones y los nombres de las categorías del sistema también. Los valores del parámetro `type` de la comparación conservan el estilo en minúsculas (`balance`, `income-expenses`, `category`).
 
 Estado: Aprobado (paquetes 3.1.1 y 3.1.2)
 
@@ -417,7 +417,7 @@ Todos los casos usan `?month=2026-10`, salvo que se diga otra cosa.
 
 Estado: **Aprobado** por el desarrollador, con las decisiones F1, F2, F3 y F4 en la opción (R) (paquete provisional pedido por el desarrollador; la EDT no lo numera).
 
-Cierra la decisión (2) del paquete 3.1.2 y la decisión E1 de `criterios/04-recommendations.md`: ADR-014 dice que «las compras con tarjeta (`creditpurchases`) cuentan por su categoría en el mes de compra; los `CARD_PAYMENT` y `DEBT_PAYMENT` se excluyen para no contar dos veces». Hoy `GET /reports/categories` y `GET /reports/comparison?type=category` solo suman egresos ordinarios de `transactions`. `GET /savings/recommendations` toma el gasto por categoría de `GET /reports/categories` (E1), así que hereda el cambio (criterios CA-RF46-64 a 75 en `criterios/04-recommendations.md`).
+Cierra la decisión (2) del paquete 3.1.2 y la decisión E1 de `criteria/04-recomendaciones.md`: ADR-014 dice que «las compras con tarjeta (`creditpurchases`) cuentan por su categoría en el mes de compra; los `CARD_PAYMENT` y `DEBT_PAYMENT` se excluyen para no contar dos veces». Hoy `GET /reports/categories` y `GET /reports/comparison?type=category` solo suman egresos ordinarios de `transactions`. `GET /savings/recommendations` toma el gasto por categoría de `GET /reports/categories` (E1), así que hereda el cambio (criterios CA-RF46-64 a 75 en `criteria/04-recomendaciones.md`).
 
 ### Qué cambia y qué no
 
@@ -425,7 +425,7 @@ Cierra la decisión (2) del paquete 3.1.2 y la decisión E1 de `criterios/04-rec
 - **No cambia (regresión, se prueba):** `GET /reports/period` (ingresos, egresos, cardPayments, debtPayments, borrowedMoney, balance, availableMoney), `GET /reports/comparison` con `type=balance` y `type=income-expenses`, `GET /reports/trend` y `GET /savings/progress`. Una compra no es una transacción: no afecta el balance el día de la compra, lo afecta el pago de la tarjeta (ADR-014).
 - **No entra:** la distribución por método de pago (sigue siendo un paquete aparte, decisión (1) de 3.1.2), la cuota ni los intereses de la compra como gasto, y ningún campo nuevo en las respuestas (decisión F3).
 - **El monto es el valor completo.** Una compra de $1.254.700 a 12 cuotas con E.A. 29,21 % (cuota $119.802,13) suma $1.254.700 en su categoría, en el mes de su `date`: no suma la cuota ni los intereses, y no se reparte por mes de cada cuota ni por `firstPayment`.
-- **Los avances (`type` `CASH_ADVANCE`) no cuentan:** son dinero recibido, no gasto (ADR-014). Un avance se guarda con la categoría general de respaldo de egresos (ver `criterios/05-tarjetas.md`), así que debe excluirse por su `type`, no por la categoría.
+- **Los avances (`type` `CASH_ADVANCE`) no cuentan:** son dinero recibido, no gasto (ADR-014). Un avance se guarda con la categoría general de respaldo de egresos (ver `criteria/05-tarjetas.md`), así que debe excluirse por su `type`, no por la categoría.
 
 ### Decisiones que necesito de ti antes de escribir las pruebas
 
@@ -557,7 +557,7 @@ Todos los casos de compras usan la tarjeta «Visa» del usuario con `appliedEffe
 
 #### RF-16 y RF-15 — `GET /reports/comparison` con compras
 
-Los casos usan los datos base de `criterios/03-reportes-comparacion-evolucion.md` salvo que se diga otra cosa; las compras que se agregan son de la tarjeta «Visa».
+Los casos usan los datos base de `criteria/03-reportes-comparacion-evolucion.md` salvo que se diga otra cosa; las compras que se agregan son de la tarjeta «Visa».
 
 ##### CA-RF16-09 — `type=category` incluye las compras de cada mes
 
@@ -695,6 +695,6 @@ La prueba nueva `src/reports/reports-swagger.spec.ts` (modelo: `src/savings/reco
 
 ## Resumen de cambios sobre lo ya aprobado (paquete 3.1.5)
 
-- **Criterios modificados (aprobado):** CA-RF18-08 (total = suma de las entradas = `expenses` + compras `PURCHASE` del mes), CA-RF16-07 (salvedad de los meses con solo compras en `type=category`). En `criterios/04-recommendations.md`: CA-RF46-57 deja de valer (la compra con tarjeta ahora cuenta; ver CA-RF46-64), la nota de CA-RF46-47, el texto de la decisión E1 y CA-RF46-61 (la descripción menciona las compras con tarjeta).
+- **Criterios modificados (aprobado):** CA-RF18-08 (total = suma de las entradas = `expenses` + compras `PURCHASE` del mes), CA-RF16-07 (salvedad de los meses con solo compras en `type=category`). En `criteria/04-recomendaciones.md`: CA-RF46-57 deja de valer (la compra con tarjeta ahora cuenta; ver CA-RF46-64), la nota de CA-RF46-47, el texto de la decisión E1 y CA-RF46-61 (la descripción menciona las compras con tarjeta).
 - **Criterios sin cambio de texto:** CA-RF18-07 (sigue cierto: solo transacciones), CA-RF20-12 (forma del resumen, decisión F2 (R)), CA-RF15-13, CA-RF15-12 y CA-RF16-04/05 (valen sin compras).
 - **Pruebas existentes que cambian:** `src/savings/recommendations-categories.integration.spec.ts`, la prueba de CA-RF46-57 (hoy afirma lo contrario); `src/savings/recommendations-swagger.spec.ts` (nuevo texto exigido en la descripción). Las de `reportes-categories.integration.spec.ts` (CA-RF18-08 incluida) y `reportes-comparacion.integration.spec.ts` (CA-RF16-07 incluida) siguen cumpliéndose sin cambios: sus datos no tienen compras. Cualquier cambio en una prueba aprobada necesita aprobación del desarrollador.

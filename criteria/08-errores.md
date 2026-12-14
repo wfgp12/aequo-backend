@@ -2,7 +2,7 @@
 
 Estado: Aprobado (2026-11-27)
 
-> Identificadores en inglés desde el 2026-12-08 (ADR-0019, `coordinacion/contratos/glosario-ingles.md`): rutas, campos, códigos, el header `X-Time-Zone` y los nombres de clases. `message` y `action` siguen en español; los `message` de validación empiezan por el nombre del campo en inglés (`amount debe ser mayor que cero`).
+> Identificadores en inglés desde el 2026-12-08 (ADR-0019, `coordination/contracts/glosario-ingles.md`): rutas, campos, códigos, el header `X-Time-Zone` y los nombres de clases. `message` y `action` siguen en español; los `message` de validación empiezan por el nombre del campo en inglés (`amount debe ser mayor que cero`).
 
 ## Paquete 8.3.8 — Estandarizar las respuestas de error (backend)
 
@@ -10,7 +10,7 @@ Este paquete no tiene RF: los criterios usan el prefijo `CA-ERR-nn`.
 
 ### Fuentes
 
-- Contrato acordado con el frontend: `coordinacion/contratos/errores.md` (opción A, aprobada por el desarrollador el 2026-11-27).
+- Contrato acordado con el frontend: `coordination/contracts/errores.md` (opción A, aprobada por el desarrollador el 2026-11-27).
 - Los errores que devuelve hoy la API (`develop`, b33278e) y la sección 7 de `CLAUDE.md` (Swagger).
 
 ### Forma
@@ -199,7 +199,7 @@ Un `5xx` distinto de `500` responde, por ejemplo, `statusCode` 503 con `error` �
 
 ### Decisiones aprobadas por el desarrollador (2026-11-28)
 
-> Decisión aprobada: **D8 — `error` de los `5xx`.** (A) **Recomendada:** el nombre del estado que de verdad se envía; `message`, `code` y `action` son los genéricos de hoy para todo `5xx`. (B) Dejarlo como está y documentarlo: `statusCode` y `error` seguirían contradiciéndose. Con A hay que corregir la fila `INTERNAL_ERROR` de `coordinacion/contratos/errores.md`, que dice `error` «Internal Server Error» para todo `5xx`.
+> Decisión aprobada: **D8 — `error` de los `5xx`.** (A) **Recomendada:** el nombre del estado que de verdad se envía; `message`, `code` y `action` son los genéricos de hoy para todo `5xx`. (B) Dejarlo como está y documentarlo: `statusCode` y `error` seguirían contradiciéndose. Con A hay que corregir la fila `INTERNAL_ERROR` de `coordination/contracts/errores.md`, que dice `error` «Internal Server Error» para todo `5xx`.
 
 > Decisión aprobada: **D9 — cómo nombra la descripción los endpoints con zona horaria.** (A) **Recomendada:** listarlos todos y decir qué decide en cada grupo, y probarlo contra los que declaran el header en el documento (un endpoint nuevo que falte hace fallar la prueba). (B) Decir «los endpoints que documentan `X-Time-Zone`» sin nombrarlos.
 
