@@ -1,7 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { OTHER_USER_ID, TEST_JWT_SECRET, USER_ID } from '../../test/common/helpers.js';
@@ -14,6 +13,7 @@ import { IdempotencyKey } from '../idempotency/idempotency-key.schema.js';
 import { User } from '../users/user.schema.js';
 import { Transaction } from './transaction.schema.js';
 import { TransactionsModule } from './transactions.module.js';
+import { testingModuleWithBudgetModels } from '../../test/budgets/budgets-collections.js';
 
 const ObjectId = mongoose.Types.ObjectId;
 
@@ -106,7 +106,7 @@ describe('PATCH y DELETE /transactions/:id (integración: guard de sesión real 
     foreignGym = categories.add('Gimnasio', 'EXPENSE', OTHER_USER_ID);
     mine = transactions.add(USER_ID, { categoryId: food._id });
 
-    const testingModule = await Test.createTestingModule({
+    const testingModule = await testingModuleWithBudgetModels({
       imports: [ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }), AuthModule, TransactionsModule],
     })
       .overrideProvider(getModelToken(User.name))

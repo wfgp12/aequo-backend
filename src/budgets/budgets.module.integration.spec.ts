@@ -12,12 +12,17 @@ describe('BudgetsModule', () => {
   ])('%s registra el modelo con el nombre %s', async (_id, modelName) => {
     const models = { Budget: {}, FixedObligation: {} };
     // Si el módulo no registra el modelo, reemplazar un proveedor inexistente no hace nada y `get` falla.
-    const testingModule = await Test.createTestingModule({
+    const builder = Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }),
         BudgetsModule,
       ],
-    })
+    });
+    // Los modelos de los que dependen sus servicios (7.1.2); reemplazar uno que no se registra no hace nada.
+    for (const name of ['Card', 'Category', 'CreditPurchase', 'IdempotencyKey', 'RecurringCharge', 'Transaction']) {
+      builder.overrideProvider(getModelToken(name)).useValue({});
+    }
+    const testingModule = await builder
       .overrideProvider(getModelToken('Budget'))
       .useValue(models.Budget)
       .overrideProvider(getModelToken('FixedObligation'))

@@ -171,6 +171,8 @@ class HydratedDoc {
   constructor(collection: InMemoryCollection, record: Doc) {
     // No enumerable: así no se copia con `{ ...doc }` ni aparece en `toObject()`.
     Object.defineProperty(this, 'collection', { value: collection, enumerable: false });
+    // Lo leído, para saber qué se modificó antes de `save()`.
+    Object.defineProperty(this, 'original', { value: record, enumerable: false, writable: true });
     Object.assign(this, record);
   }
 
@@ -218,6 +220,11 @@ export class InMemoryCollection {
    * ordena sin distinguir mayúsculas. Sin intercalación en la consulta, como en MongoDB, la comparación es exacta.
    */
   protected readonly honorsCollation: boolean = false;
+  /**
+   * Si es `true`, `save()` escribe solo los campos modificados desde que se leyó el documento, como Mongoose: así una
+   * edición no pisa lo que otra petición cambió entretanto en otros campos.
+   */
+  protected readonly savesOnlyModified: boolean = false;
   /** Los campos que guarda el esquema (sin `__v`): lo que devuelve `toObject()`. */
   readonly fields: string[];
   private readonly model;
@@ -304,8 +311,15 @@ export class InMemoryCollection {
     await instance.validate();
     const record = this.records.find((r) => String(r._id) === String(doc._id));
     if (!record) throw new Error('El documento ya no existe');
-    this.applyUpdate(record, instance.toObject());
+    const changes: Doc = instance.toObject();
+    if (this.savesOnlyModified) {
+      for (const field of Object.keys(changes)) {
+        if (comparable(doc[field]) === comparable(doc.original[field])) delete changes[field];
+      }
+    }
+    this.applyUpdate(record, changes);
     Object.assign(doc, record);
+    doc.original = { ...record };
     return doc;
   }
 
@@ -332,15 +346,32 @@ export class InMemoryCollection {
     return this.findOne({ _id: id });
   }
 
+  /** El alta de un `upsert`: las igualdades del filtro más `$setOnInsert` y los cambios, como en MongoDB. */
+  private upsert(filter: Doc, update: Doc): Doc {
+    const equalities = Object.entries(filter).filter(([key, value]) => !key.startsWith('$') && !isOperator(value));
+    const changes = update.$set ?? Object.fromEntries(Object.entries(update).filter(([key]) => !key.startsWith('$')));
+    const data = { ...Object.fromEntries(equalities), ...update.$setOnInsert, ...changes };
+    const now = new Date();
+    const record = { ...new this.model(data).toObject(), createdAt: now, updatedAt: now };
+    this.checkUniqueness(record);
+    this.records.push(record);
+    return record;
+  }
+
   findOneAndUpdate(filter: Doc, update: Doc, options: Doc = {}) {
     return new Query<any>(async (query) => {
       await this.turn('update');
       this.checkWrite();
+      const returnsAfter = options.new === true || options.returnDocument === 'after';
       const record = this.records.find((r) => matches(r, filter));
-      if (!record) return null;
+      if (!record) {
+        if (!options.upsert) return null;
+        const created = this.upsert(filter, update);
+        return returnsAfter ? this.result(query, [created])[0] : null;
+      }
       const before = { ...record };
       this.applyUpdate(record, update);
-      const returned = options.new === true || options.returnDocument === 'after' ? record : before;
+      const returned = returnsAfter ? record : before;
       return this.result(query, [returned])[0];
     });
   }
@@ -349,12 +380,15 @@ export class InMemoryCollection {
     return this.findOneAndUpdate({ _id: id }, update, options);
   }
 
-  updateOne(filter: Doc, update: Doc) {
+  updateOne(filter: Doc, update: Doc, options: Doc = {}) {
     return new Query<Doc>(async () => {
       await this.turn('update');
       this.checkWrite();
       const record = this.records.find((r) => matches(r, filter));
-      if (!record) return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
+      if (!record) {
+        if (options.upsert) this.upsert(filter, update);
+        return { acknowledged: true, matchedCount: 0, modifiedCount: 0, upsertedCount: options.upsert ? 1 : 0 };
+      }
       this.applyUpdate(record, update);
       return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
     });

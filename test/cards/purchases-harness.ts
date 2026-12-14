@@ -1,7 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { AuthModule } from '../../src/auth/auth.module.js';
@@ -19,6 +18,9 @@ import { Card } from '../../src/cards/card.schema.js';
 import { CardsModule } from '../../src/cards/cards.module.js';
 import { Transaction } from '../../src/transactions/transaction.schema.js';
 import { TransactionsModule } from '../../src/transactions/transactions.module.js';
+import { BudgetsModule } from '../../src/budgets/budgets.module.js';
+import { ErrorsModule } from '../../src/common/errors.module.js';
+import { InMemoryBudgets, InMemoryObligations, testingModuleWithBudgetModels } from '../budgets/budgets-collections.js';
 import { User } from '../../src/users/user.schema.js';
 import { UsersController } from '../../src/users/users.controller.js';
 import { GoalsWithAggregation } from '../savings/progress-harness.js';
@@ -190,6 +192,11 @@ export interface PurchasesEnvironment {
   transactions: RealInMemoryTransactions;
   categories: RealInMemoryCategories;
   idempotencyKeys: InMemoryIdempotencyKeys;
+  /** Presupuestos y obligaciones en memoria (paquete 7.1.2). */
+  budgets: InMemoryBudgets;
+  obligations: InMemoryObligations;
+  /** Una petición cualquiera con la sesión del usuario A (ver `Options`). */
+  send(method: 'get' | 'post' | 'put' | 'patch' | 'delete', route: string, payload?: unknown, options?: Options): request.Test;
   /** Metas de ahorro en memoria (solo se usan con `usePurchasesEnvironment({ withSavings: true })`). */
   goals: GoalsWithAggregation;
   /** Token del usuario A (USER_ID). Se vuelve a emitir con `todayIs`. */
@@ -351,7 +358,7 @@ export interface PurchasesEnvironment {
  * Con `withSavings`, la aplicación incluye también `SavingsModule` (paquete 3.1.5: comprobar que registrar o eliminar una
  * compra por la API se refleja en `GET /savings/recommendations`).
  */
-export function usePurchasesEnvironment({ withSavings = false } = {}): PurchasesEnvironment {
+export function usePurchasesEnvironment({ withSavings = false, withBudgets = false } = {}): PurchasesEnvironment {
   const environment = {} as PurchasesEnvironment;
 
   beforeEach(async () => {
@@ -363,6 +370,8 @@ export function usePurchasesEnvironment({ withSavings = false } = {}): Purchases
     const categories = new RealInMemoryCategories();
     const idempotencyKeys = new InMemoryIdempotencyKeys();
     const goals = new GoalsWithAggregation();
+    const budgets = new InMemoryBudgets();
+    const obligations = new InMemoryObligations();
     // Las generales se siembran antes de arrancar la app: así la siembra del arranque (CategorySeeder) no agrega otras.
     const seedCategory = (
       name: string,
@@ -412,7 +421,7 @@ export function usePurchasesEnvironment({ withSavings = false } = {}): Purchases
       },
     };
 
-    const testingModule = await Test.createTestingModule({
+    const testingModule = await testingModuleWithBudgetModels({
       imports: [
         ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }),
         AuthModule,
@@ -421,9 +430,11 @@ export function usePurchasesEnvironment({ withSavings = false } = {}): Purchases
         TransactionsModule,
         ReportsModule,
         ...(withSavings ? [SavingsModule] : []),
+        // `ErrorsModule` publica `code` y `action`: solo aquí, para no cambiar la forma de los errores de otras suites.
+        ...(withBudgets ? [BudgetsModule, ErrorsModule] : []),
       ],
       controllers: [UsersController],
-    })
+    }, budgets, obligations)
       .overrideProvider(getModelToken(User.name))
       .useValue(users)
       .overrideProvider(getModelToken(Card.name))
@@ -452,7 +463,7 @@ export function usePurchasesEnvironment({ withSavings = false } = {}): Purchases
     const tokens = app.get(TokenService);
     const http = () => request(app.getHttpServer());
     const send = (
-      method: 'get' | 'post' | 'patch' | 'delete',
+      method: 'get' | 'post' | 'put' | 'patch' | 'delete',
       route: string,
       payload?: unknown,
       { token: who, key, zone }: Options = {},
@@ -491,6 +502,9 @@ export function usePurchasesEnvironment({ withSavings = false } = {}): Purchases
       categories,
       idempotencyKeys,
       goals,
+      budgets,
+      obligations,
+      send,
       token: tokens.generate(USER_ID),
       otherToken: tokens.generate(OTHER_USER_ID),
       home,

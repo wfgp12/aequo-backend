@@ -1,7 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { AuthModule } from '../../src/auth/auth.module.js';
@@ -22,6 +21,7 @@ import {
   InMemoryTransactions,
 } from '../savings/in-memory-collections.js';
 import { InMemoryPurchases } from '../cards/purchases-collections.js';
+import { testingModuleWithBudgetModels } from '../budgets/budgets-collections.js';
 
 /**
  * Arnés de las pruebas de integración de los reportes por meses (evolución y, después, comparación): la aplicación
@@ -169,7 +169,7 @@ export function useTrendEnvironment(): TrendEnvironment {
     const food = category('Alimentación');
     const transport = category('Transporte');
 
-    const testingModule = await Test.createTestingModule({
+    const testingModule = await testingModuleWithBudgetModels({
       imports: [
         ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }),
         AuthModule,

@@ -1,7 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { AuthModule } from '../auth/auth.module.js';
@@ -15,6 +14,7 @@ import { TransactionsModule } from '../transactions/transactions.module.js';
 import { User } from '../users/user.schema.js';
 import { InMemoryPurchases } from '../../test/cards/purchases-collections.js';
 import { ReportsModule } from './reports.module.js';
+import { testingModuleWithBudgetModels } from '../../test/budgets/budgets-collections.js';
 
 const USER_ID = '665f1c2e9b1d4a0012ab34cd';
 const ObjectId = mongoose.Types.ObjectId;
@@ -232,7 +232,7 @@ describe('Zona horaria del mes actual en los reportes (integración: guard de se
     categories = new InMemoryCategories();
     home = categories.add('Hogar', 'EXPENSE');
 
-    const testingModule = await Test.createTestingModule({
+    const testingModule = await testingModuleWithBudgetModels({
       imports: [
         ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }),
         AuthModule,

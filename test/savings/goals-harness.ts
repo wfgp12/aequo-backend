@@ -1,7 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { SavingsModule } from '../../src/savings/savings.module.js';
 import {
@@ -26,6 +25,7 @@ import {
   InMemoryCategories,
   InMemoryTransactions,
 } from './in-memory-collections.js';
+import { testingModuleWithBudgetModels } from '../budgets/budgets-collections.js';
 
 /**
  * Arnés de las pruebas de integración del CRUD de metas de ahorro (paquete 4.1.2): la aplicación real de Nest con el
@@ -132,7 +132,7 @@ export function useGoalsEnvironment(): GoalsEnvironment {
     vi.stubEnv('JWT_SECRET', TEST_JWT_SECRET);
     const goals = new InMemoryGoals();
     const keys = new InMemoryIdempotencyKeys();
-    const testingModule = await Test.createTestingModule({
+    const testingModule = await testingModuleWithBudgetModels({
       imports: [
         ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }),
         AuthModule,
