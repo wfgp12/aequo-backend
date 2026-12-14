@@ -13,7 +13,7 @@ const ObjectId = mongoose.Types.ObjectId;
  * Compras con tarjeta en el gasto por categoría (paquete 3.1.5): `GET /reports/categories`. ADR-014: las compras de
  * `creditpurchases` cuentan por su categoría, por su valor completo y en el mes de su `date`; los avances, los pagos de
  * tarjeta y los abonos no. Integración con el guard de sesión real y MongoDB simulado. Criterios en
- * `criteria/03-reportes.md`, paquete 3.1.5 (CA-RF18-16 a 31, CA-RF13-13 y CA-RF18-08 modificado).
+ * `criteria/03-reports.md`, paquete 3.1.5 (CA-RF18-16 a 31, CA-RF13-13 y CA-RF18-08 modificado).
  */
 describe('GET /reports/categories con compras con tarjeta (integración: guard de sesión real y MongoDB simulado)', () => {
   const environment = useTrendEnvironment();

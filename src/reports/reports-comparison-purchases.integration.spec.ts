@@ -9,9 +9,9 @@ import {
  * Compras con tarjeta en la comparación entre periodos (paquete 3.1.5, decisión F1 (R)): `GET /reports/comparison`.
  * `type=category` suma las compras por su categoría y cuenta como «mes con movimientos» un mes que solo tiene compras;
  * `balance`, `income-expenses`, `GET /reports/trend` y `GET /reports/period` no cambian (una compra no es una
- * transacción: el balance lo afecta el pago de la tarjeta, ADR-014). Criterios en `criteria/03-reportes.md`, paquete 3.1.5
+ * transacción: el balance lo afecta el pago de la tarjeta, ADR-014). Criterios en `criteria/03-reports.md`, paquete 3.1.5
  * (CA-RF16-07 modificado, CA-RF16-09 a 18, CA-RF15-17 a 20, CA-RF19-18 y CA-RF20-13). Los «datos base» son los de
- * `criteria/03-reportes-comparacion-evolucion.md`.
+ * `criteria/03-reports-comparison-trend.md`.
  */
 describe('Compras con tarjeta en reportes por meses (integración: guard de sesión real y MongoDB simulado)', () => {
   const environment = useTrendEnvironment();

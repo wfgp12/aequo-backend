@@ -4,7 +4,7 @@ import {
 } from './recommendations.js';
 
 // Paquete 4.2.1 (RF-46): reglas de recomendación sobre el ahorro del mes. Función pura: recibe las cifras
-// de un mes y devuelve la lista, sin base de datos, sin HTTP y sin reloj. Criterios en criteria/04-recomendaciones.md.
+// de un mes y devuelve la lista, sin base de datos, sin HTTP y sin reloj. Criterios en criteria/04-recommendations.md.
 describe('Recomendaciones de ahorro (RF-46)', () => {
   type Category = {
     categoryId: string;

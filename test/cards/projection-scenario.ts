@@ -2,7 +2,7 @@ import type { PurchasesEnvironment } from './purchases-harness.js';
 
 /**
  * Datos y valores de referencia del paquete 5.3.1 (total del mes y proyección por tarjeta), tal como están en
- * `criteria/05-tarjetas.md` («Datos de las pruebas»). Sin importar nada de Nest ni de producción: lo usan tanto la prueba
+ * `criteria/05-cards.md` («Datos de las pruebas»). Sin importar nada de Nest ni de producción: lo usan tanto la prueba
  * de la función pura como las de HTTP. Vive en test/ (no es producción).
  *
  * Los valores esperados se calcularon aparte del código del repo (aritmética decimal de 50 dígitos y una búsqueda binaria

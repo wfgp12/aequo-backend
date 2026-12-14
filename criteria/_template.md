@@ -1,43 +1,43 @@
-# Criterios de aceptación — <número y nombre del módulo>
+# Acceptance criteria — <module number and name>
 
-Cada archivo de esta carpeta cubre un módulo de la EDT (por ejemplo `05-tarjetas.md`). Los redacta el agente tester a partir de la Especificación de Requisitos y los ADR, y solo pasan a pruebas cuando el desarrollador los aprueba. Las pruebas usan el ID del criterio en su nombre, así se puede ir del requisito a la prueba y de vuelta.
+Each file in this folder covers one WBS module (for example `05-cards.md`). They are written by the tester agent from the Requirements Specification and the ADRs, and only turn into tests once the developer approves them. The tests use the criterion ID in their name, so you can go from the requirement to the test and back.
 
-Estado: Borrador | Aprobado (fecha)
+Status: Draft | Approved (date)
 
-## RF-xx — <descripción corta del requisito>
+## RF-xx — <short description of the requirement>
 
-### CA-RFxx-01 — <comportamiento en pocas palabras>
+### CA-RFxx-01 — <behavior in a few words>
 
-- **Dado** <el estado inicial: qué existe, de quién es, con qué valores>
-- **Cuando** <la acción: endpoint o método, con los datos concretos>
-- **Entonces** <el resultado observable: código HTTP, valores devueltos, documentos guardados>
+- **Given** <the initial state: what exists, whose it is, with which values>
+- **When** <the action: endpoint or method, with the concrete data>
+- **Then** <the observable result: HTTP code, returned values, stored documents>
 
-> Pendiente de decisión: <solo si la regla no está definida en los RF ni en los ADR>
+> Pending decision: <only if the rule is not defined in the FRs or the ADRs>
 
 ---
 
-## Ejemplo (RF-27, módulo de tarjetas)
+## Example (RF-27, cards module)
 
-### CA-RF27-01 — Cuota con la tasa mensual equivalente
+### CA-RF27-01 — Installment with the equivalent monthly rate
 
-- **Dado** una tarjeta del usuario con tasa E.A. de 29,21 %
-- **Cuando** registra una compra de $1.254.700 a 12 cuotas
-- **Entonces** la cuota estimada es $119.802,13 (tasa mensual `(1 + 0,2921)^(1/12) − 1`) y el mes del último pago es 11 meses después del primero
+- **Given** a user's card with an E.A. rate of 29,21 %
+- **When** they register a purchase of $1.254.700 in 12 installments
+- **Then** the estimated installment is $119.802,13 (monthly rate `(1 + 0,2921)^(1/12) − 1`) and the month of the last payment is 11 months after the first
 
-### CA-RF27-02 — Una cuota sin interés
+### CA-RF27-02 — A single interest-free installment
 
-- **Dado** una tarjeta con `cuotaUnicaSinInteres` activado y tasa E.A. de 29,21 %
-- **Cuando** registra una compra de $80.000 a 1 cuota
-- **Entonces** la cuota es $80.000 y el interés es $0
+- **Given** a card with `interestFreeSingleInstallment` turned on and an E.A. rate of 29,21 %
+- **When** they register a purchase of $80.000 in 1 installment
+- **Then** the installment is $80.000 and the interest is $0
 
-### CA-RF27-03 — El cambio de tasa no recalcula compras anteriores (RF-25)
+### CA-RF27-03 — A rate change does not recompute earlier purchases (RF-25)
 
-- **Dado** una compra registrada con la tasa de 29,21 %
-- **Cuando** el usuario cambia la tasa de la tarjeta a 31 %
-- **Entonces** la compra anterior conserva su cuota y `tasaEAAplicada` sigue en 29,21 %, y solo las compras nuevas usan 31 %
+- **Given** a purchase registered with the 29,21 % rate
+- **When** the user changes the card's rate to 31 %
+- **Then** the earlier purchase keeps its installment and `appliedEffectiveAnnualRate` stays at 29,21 %, and only new purchases use 31 %
 
-### CA-RF27-04 — Compra en la tarjeta de otro usuario
+### CA-RF27-04 — Purchase on another user's card
 
-- **Dado** una tarjeta que pertenece a otro usuario
-- **Cuando** el usuario intenta registrar una compra en ella
-- **Entonces** recibe 404 y no se guarda ninguna compra
+- **Given** a card that belongs to another user
+- **When** the user tries to register a purchase on it
+- **Then** they get 404 and no purchase is saved
