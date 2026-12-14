@@ -561,6 +561,8 @@ Option (a), the recommended one, was approved in D13 to D19 and D21 to D24; the 
 - **And** repeating the operation without the failure completes it (CA-RF40-40 and 41)
 - **And** if after the first completed write all the following ones fail (the compensation too), no obligation is left paid with a nonexistent or income expense; it also holds when paying with `expense`
 
+> Added in reinforcement (developer decision): the only exception to «no obligation stays paid with a nonexistent or income expense» is CA-RF40-48 when the write that restores it to pending also fails; there it is only logged, and the user fixes it with `DELETE /fixed-obligations/:id/payment` (CA-RF40-38).
+
 #### CA-RF40-43 — Delete a category (D11, RF-12)
 - **Given** a personal category with obligations (pending and paid) and budgets of two months, and a budget in «Otros egresos»
 - **When** `DELETE /categories/:id` is called
@@ -579,6 +581,8 @@ Option (a), the recommended one, was approved in D13 to D19 and D21 to D24; the 
 
 > Added in the review of the tests (edit during the payment): pending approval.
 
+> Added in reinforcement (developer decision): «no obligation exists that is paid with a nonexistent or income expense» has a single exception, CA-RF40-48: if the write that restores the obligation to pending fails, it is only logged and the obligation stays paid until the user undoes the payment with `DELETE /fixed-obligations/:id/payment` (CA-RF40-38).
+
 #### CA-RF40-46 — Warning about loan installments (D22)
 - **When** the description of `POST /fixed-obligations` is consulted in Swagger
 - **Then** it warns that installments of loans with people are not registered as an obligation
@@ -588,3 +592,45 @@ Option (a), the recommended one, was approved in D13 to D19 and D21 to D24; the 
 - **When** the obligation belongs to another user or is nonexistent, or is already paid (also if its own expense is sent)
 - **Then** it responds, respectively, 404 `OBLIGATION_NOT_FOUND` and 409 `OBLIGATION_ALREADY_PAID`, never the expense's error
 - **And** with a malformed body it responds 400 before any of them
+
+### Added in reinforcement (pending approval)
+
+> Added in reinforcement: the criteria below come from the surviving Stryker mutants of 7.1.2 and from a decision of the developer (CA-RF40-48). They add no endpoint or field; they pin down behavior the code already has (or, in CA-RF40-48, must have).
+
+#### CA-RF40-48 — A failed restore does not hide the real error when paying
+- **Given** a payment with `transactionId` or `purchaseId` where, after the obligation was marked as paid, the expense disappears (it is deleted) or stops being valid (the transaction becomes `INCOME`)
+- **When** the write that puts the obligation back to pending also fails
+- **Then** the client still gets the real answer: 404 `TRANSACTION_NOT_FOUND`, 404 `PURCHASE_NOT_FOUND` or 400 `VALIDATION_ERROR`, never a 500 `INTERNAL_ERROR`
+- **And** the failure of the restore is only logged (error level, with the cause)
+- **And** (developer decision) this is the only exception to «no obligation stays paid with a missing or income expense»: when the restore fails the obligation stays paid with its reference, the failure is only logged, and the user fixes it with `DELETE /fixed-obligations/:id/payment` (CA-RF40-38); the tests stop at the response and the log
+- **And** when the restore works, it only touches that obligation: the obligations of other users (and the user's other ones) keep their status and references
+
+#### CA-RF40-49 — Order and cleanup when the expense is removed (D17, D21)
+- **When** a transaction is deleted, a transaction becomes `INCOME` or a purchase is deleted, and the obligation it pays exists
+- **Then** the obligation is already pending when the expense is written (deleted or changed), not only after
+- **And** if the final step that puts it back to pending (a second time, in case another request paid it meanwhile) fails, the operation still responds as if it had worked (204 or 200) and an error-level log with the id of the expense is emitted
+- **And** if the expense write fails and the restore fails too, it responds 500, the obligation stays pending, the expense still exists, and an error-level log with the id of the obligation is emitted
+
+#### CA-RF40-50 — The stray expense of a failed payment (D21)
+- **Given** a payment with `expense` where the obligation is deleted meanwhile
+- **When** deleting the expense that was just created also fails
+- **Then** it responds the real error (404 `OBLIGATION_NOT_FOUND`) and an error-level log with the ids of the expense and the obligation is emitted
+
+#### CA-RF40-51 — Errors of budgets and obligations: codes and messages
+> Developer decision: only `code` and `action` are pinned for the 404 and 409 errors; the exact text is pinned for the 400 ones.
+
+- **Given** a budget, an obligation, a category, a transaction or a purchase that does not exist, is not valid for the operation, or conflicts with another obligation
+- **When** any of those errors occurs in `PUT /budgets`, `DELETE /budgets/:id`, the `/fixed-obligations` routes or `POST /fixed-obligations/:id/payment`
+- **Then** the 404 and 409 ones are identified by their `code` and `action` (`BUDGET_NOT_FOUND`, `OBLIGATION_NOT_FOUND`, `OBLIGATION_ALREADY_PAID`, `OBLIGATION_EXPENSE_IN_USE`, `CATEGORY_NOT_FOUND`, `TRANSACTION_NOT_FOUND`, `PURCHASE_NOT_FOUND`); the text of their `message` is not part of the contract
+- **And** the 400 ones, which the client shows, are lists with exactly: `categoryId debe ser una categoría de egresos: se presupuesta y se paga un gasto`; `Envía exactamente una de estas opciones: transactionId, purchaseId o expense`; `transactionId debe ser un egreso ordinario: no sirven ingresos, pagos de tarjeta ni abonos a deudas`; `purchaseId debe ser una compra: un avance en efectivo no sirve para pagar`
+
+#### CA-RF40-52 — A paid obligation never shows another user's expense
+- **Given** an obligation whose reference points to a transaction or purchase of another user (data the API cannot create, but that a failure or a manual change could leave)
+- **When** the obligations of the month are listed (or the obligation is edited)
+- **Then** `payment` is `null`: nothing of the other user's expense (amount, date, card) is shown
+
+#### CA-RF39-21 — A failure when defining a budget is retried only if it was a duplicate key (CU-22 2a)
+- **When** the write of `PUT /budgets` fails with a duplicate key because another request created it first
+- **Then** it retries once and responds 200 with the new amount and a single document
+- **And** if the retry also hits a duplicate key, it does not retry again: it responds 500 `INTERNAL_ERROR` and nothing is saved
+- **And** any other failure of the write is not retried: it responds 500 `INTERNAL_ERROR` and nothing is saved
