@@ -1,5 +1,7 @@
 # CLAUDE.md — Aequo Backend
 
+> Este repo sigue el flujo v1-es (skills en español: `proyecto-desarrollo`). No usar las skills en inglés ni sus nombres de archivo.
+
 **Nombre del proyecto:** Aequo
 **Este repositorio:** `aequo-backend` — API REST del proyecto (NestJS + MongoDB).
 **Repositorio hermano:** `aequo-frontend` (React Native con Expo: web, Android e iOS desde una sola base de código). Este backend expone la API que consume ese frontend; no comparten código, solo el contrato de la API.
