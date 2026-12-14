@@ -7,14 +7,14 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guardia-pruebas.mjs\""
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/test-guard.mjs\""
           }
         ]
       }
     ]
   },
   "permissions": {
-    "additionalDirectories": ["../coordinacion", "../aequo-backend-tester"],
+    "additionalDirectories": ["../coordination", "../aequo-backend-tester"],
     "allow": [
       "Bash(npm test)",
       "Bash(npm test *)",
