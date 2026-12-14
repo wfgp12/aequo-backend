@@ -1,6 +1,8 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
+import { runReleasingExpense } from '../budgets/expense-release.js';
+import { FixedObligation } from '../budgets/fixed-obligation.schema.js';
 import { CategoriesService } from '../categories/categories.service.js';
 import { dayInZone } from '../common/time-zone.js';
 import { FlowType, PaymentMethod, TransactionType } from '../transactions/transaction.enums.js';
@@ -87,6 +89,7 @@ export class PurchasesService {
   constructor(
     @InjectModel(CreditPurchase.name) private readonly purchases: Model<CreditPurchase>,
     @InjectModel(Transaction.name) private readonly transactions: Model<Transaction>,
+    @InjectModel(FixedObligation.name) private readonly obligations: Model<FixedObligation>,
     @Inject(CardsService) private readonly cards: CardsService,
     @Inject(CategoriesService) private readonly categories: CategoriesService,
   ) {}
@@ -199,11 +202,16 @@ export class PurchasesService {
     return toPurchaseResponse(purchase);
   }
 
-  /** Elimina una compra o un avance propio; el avance se lleva su transacción de dinero recibido (y solo esa). */
+  /**
+   * Elimina una compra o un avance propio; el avance se lleva su transacción de dinero recibido (y solo esa). Si la compra
+   * pagaba una obligación fija, esta vuelve a pendiente (D17).
+   */
   async remove(userId: string, cardId: string, id: string): Promise<void> {
     const purchase = await this.getOwned(userId, cardId, id);
     if (!purchase.transactionId) {
-      await this.purchases.deleteOne({ _id: purchase._id });
+      await runReleasingExpense(this.obligations, userId, { purchaseId: purchase._id }, () =>
+        this.purchases.deleteOne({ _id: purchase._id }),
+      );
       return;
     }
     const transaction = await this.transactions.findOneAndDelete({

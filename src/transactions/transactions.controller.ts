@@ -129,6 +129,7 @@ Modifica una transacción propia. **Requiere sesión:** header \`Authorization: 
 - Solo se puede editar una transacción **propia**: si el id no existe o es de otro usuario responde \`404\` con el mismo mensaje, para no revelar qué ids existen.
 - Las transacciones que generan los módulos de tarjetas y deudas (pagos de tarjeta, abonos, préstamos y avances) no se editan aquí: \`409\`.
 - El balance y los reportes se calculan al consultarlos, así que reflejan el cambio sin más pasos.
+- Si la transacción paga una obligación fija (\`POST /fixed-obligations/:id/payment\`), pasarla a ingreso devuelve la obligación a pendiente; cambiar otro campo la deja pagada y el \`payment\` de la obligación muestra lo nuevo.
 `.trim(),
   })
   @ApiOkResponse({
@@ -175,6 +176,7 @@ Elimina una transacción propia. **Requiere sesión:** header \`Authorization: B
 - Solo se puede eliminar una transacción **propia**: si el id no existe o es de otro usuario responde \`404\` con el mismo mensaje. Por eso, repetir la petición cuando ya se eliminó responde \`404\`.
 - Las transacciones que generan los módulos de tarjetas y deudas no se eliminan aquí: \`409\`.
 - El balance y los reportes se calculan al consultarlos, así que ya no la cuentan.
+- Si pagaba una obligación fija (\`POST /fixed-obligations/:id/payment\`), la obligación vuelve a pendiente.
 `.trim(),
   })
   @ApiNoContentResponse({ description: 'Transacción eliminada. Sin cuerpo.' })

@@ -7,6 +7,8 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
+import { Budget } from '../budgets/budget.schema.js';
+import { FixedObligation } from '../budgets/fixed-obligation.schema.js';
 import { CreditPurchase } from '../cards/credit-purchase.schema.js';
 import { withCode } from '../common/error-catalog.js';
 import type { TransactionType } from '../transactions/transaction.enums.js';
@@ -40,6 +42,8 @@ export class CategoriesService {
     @InjectModel(Category.name) private readonly categories: Model<Category>,
     @InjectModel(Transaction.name) private readonly transactions: Model<Transaction>,
     @InjectModel(CreditPurchase.name) private readonly purchases: Model<CreditPurchase>,
+    @InjectModel(Budget.name) private readonly budgets: Model<Budget>,
+    @InjectModel(FixedObligation.name) private readonly obligations: Model<FixedObligation>,
   ) {}
 
   /** Las categorías que el usuario puede usar: las generales del sistema y las suyas. */
@@ -138,12 +142,17 @@ export class CategoriesService {
     return fallback;
   }
 
-  /** Mueve a la categoría de respaldo las transacciones y las compras con tarjeta de la categoría que se elimina. */
+  /**
+   * Mueve a la categoría de respaldo las transacciones, las compras con tarjeta y las obligaciones fijas de la categoría
+   * que se elimina, y elimina sus presupuestos: un monto por categoría no se puede juntar con otro (D11).
+   */
   private async reassignToFallback(userId: string, category: CategoryDocument): Promise<void> {
     const fallback = await this.findFallback(category.type);
     const filter = { userId: new Types.ObjectId(userId), categoryId: category._id };
     await this.transactions.updateMany(filter, { categoryId: fallback._id });
     await this.purchases.updateMany(filter, { categoryId: fallback._id });
+    await this.obligations.updateMany(filter, { categoryId: fallback._id });
+    await this.budgets.deleteMany(filter);
   }
 
   private async validateFreeName(userId: string, type: TransactionType, name: string, ignoreId?: string) {

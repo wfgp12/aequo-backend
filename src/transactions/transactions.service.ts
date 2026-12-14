@@ -3,6 +3,8 @@ import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 import type { CategoryDocument } from '../categories/category.schema.js';
 import { CategoriesService, toCategorySummary } from '../categories/categories.service.js';
+import { runReleasingExpense } from '../budgets/expense-release.js';
+import { FixedObligation } from '../budgets/fixed-obligation.schema.js';
 import { withCode } from '../common/error-catalog.js';
 import { decodeCursor, encodeCursor } from './cursor.js';
 import type { CreateTransactionDto } from './dto/create-transaction.dto.js';
@@ -10,7 +12,7 @@ import { DEFAULT_LIMIT, type ListTransactionsQueryDto } from './dto/list-transac
 import type { TransactionResponseDto } from './dto/transaction-response.dto.js';
 import type { TransactionsPageResponseDto } from './dto/transactions-page-response.dto.js';
 import type { UpdateTransactionDto } from './dto/update-transaction.dto.js';
-import { FlowType } from './transaction.enums.js';
+import { FlowType, TransactionType } from './transaction.enums.js';
 import { Transaction, type TransactionDocument } from './transaction.schema.js';
 
 /** Las fechas se guardan a medianoche UTC del día indicado, así que un día YYYY-MM-DD se compara tal cual. */
@@ -42,6 +44,7 @@ export function toTransactionResponse(
 export class TransactionsService {
   constructor(
     @InjectModel(Transaction.name) private readonly transactions: Model<Transaction>,
+    @InjectModel(FixedObligation.name) private readonly obligations: Model<FixedObligation>,
     @Inject(CategoriesService) private readonly categories: CategoriesService,
   ) {}
 
@@ -90,20 +93,37 @@ export class TransactionsService {
       ]);
     }
 
+    const previousType = transaction.type;
     transaction.type = type;
     transaction.categoryId = category._id;
     if (dto.amount !== undefined) transaction.amount = dto.amount;
     if (dto.date !== undefined) transaction.date = toDate(dto.date);
     if (dto.paymentMethod !== undefined) transaction.paymentMethod = dto.paymentMethod;
     if (dto.description !== undefined) transaction.description = dto.description;
-    await transaction.save();
+    await this.save(userId, transaction, previousType);
     return toTransactionResponse(transaction, category);
   }
 
-  /** Elimina una transacción propia. El balance y los reportes se calculan al consultarlos, así que ya no la cuentan. */
+  /**
+   * Elimina una transacción propia. El balance y los reportes se calculan al consultarlos, así que ya no la cuentan.
+   * Si pagaba una obligación fija, esta vuelve a pendiente (D17).
+   */
   async remove(userId: string, id: string): Promise<void> {
     const transaction = await this.findOwned(userId, id, 'eliminar');
-    await this.transactions.deleteOne({ _id: transaction._id });
+    await runReleasingExpense(this.obligations, userId, { transactionId: transaction._id }, () =>
+      this.transactions.deleteOne({ _id: transaction._id }),
+    );
+  }
+
+  /** Guarda la edición; si el egreso pasa a ingreso deja de servir para pagar una obligación, que vuelve a pendiente (D17). */
+  private async save(userId: string, transaction: TransactionDocument, previousType: TransactionType): Promise<void> {
+    if (previousType === TransactionType.EXPENSE && transaction.type === TransactionType.INCOME) {
+      await runReleasingExpense(this.obligations, userId, { transactionId: transaction._id }, () =>
+        transaction.save(),
+      );
+      return;
+    }
+    await transaction.save();
   }
 
   /**
