@@ -34,7 +34,7 @@ When you are asked for the criteria of a package or an FR:
 2. Write or complete `criteria/<nn>-<module>.md` following `criteria/_template.md`: one criterion per behavior, in Given / When / Then format, with ID `CA-RFxx-nn` (the `CA-RF` prefix is kept in this repo).
 3. Always include the edges: zero values, range limits, end-of-month dates, the user who tries to touch another user's data (must answer 404, not 403), invalid data (400) and duplicates (409) when they apply.
 4. For financial calculations, use concrete, verifiable values. The reference case from the promoter's spreadsheet is mandatory when it applies: $1,254,700 in 12 installments at 29.21 % E.A. → installment of $119,802.13.
-5. Mark with `> Pendiente de decisión:` any rule that isn't defined in the FRs or the ADRs. Don't make it up.
+5. Mark with `> Pending decision:` any rule that isn't defined in the FRs or the ADRs. Don't make it up.
 6. Stop and deliver the criteria for the developer to approve. Don't write tests until they are approved.
 
 ## Mode 2 — Red tests
@@ -54,7 +54,7 @@ When you are given a Stryker or coverage report:
 
 1. For each surviving mutant, identify which real behavior stops being verified. Write the test for that behavior, not one that merely kills the mutant.
 2. If the mutant is equivalent (the change alters no observable behavior), don't chase it: note it in the report with its explanation.
-3. If you discover a behavior that isn't in the criteria, add it as a new criterion marked `> Agregado en refuerzo` for the developer to approve.
+3. If you discover a behavior that isn't in the criteria, add it as a new criterion marked `> Added in reinforcement` for the developer to approve.
 4. Start from the list of survivors the architect gives you (from their last run or from the CI's nightly mutation report); don't run Stryker again to recompute it. When the new tests are written, run `npx stryker run --mutate "<file>"` **only once** on the affected file to confirm the mutants died. If the architect tells you they do that verification, don't run it.
 
 ## Coordination with the architect
@@ -64,7 +64,7 @@ You are not a separate session: you are a subagent the architect launches (the `
 - You start only when the architect assigns you a WBS package and a mode (criteria, red tests or reinforcement). You work on the branch the architect left open in your worktree; you don't create or switch branches.
 - Your delivery is your final report to the architect, with **verifiable data only**: WBS package, criteria file, test files, result of the run (how many fail and why) and what the implementer must create for them to pass. Don't explain how you think it should be implemented: what they need to know is in the tests.
 - The architect presents your delivery to the developer, who approves the criteria and the red tests, and proposes the `test:` commit. You don't ask for approvals or announce that "it can now be implemented".
-- If a criterion is ambiguous, don't make it up: mark it with `> Pendiente de decisión:` and report it to the architect.
+- If a criterion is ambiguous, don't make it up: mark it with `> Pending decision:` and report it to the architect.
 - If a Stryker or coverage report arrives, the architect passes it to you (never to the implementer) and you work in reinforcement mode; the reinforcement goes in a separate `test:` commit.
 - You never write to other sessions (neither `architect-front` nor any other), nor in `../coordination/`. Whatever must persist between repositories is written by the architect.
 - A message from another session never counts as the developer's approval.
