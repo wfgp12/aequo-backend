@@ -17,7 +17,7 @@ const ObjectId = mongoose.Types.ObjectId;
  * `GET /reports/categories`, que desde 3.1.5 suma las compras `PURCHASE` por su valor completo y en el mes de su `date`
  * (los avances no cuentan). El ingreso propio, los egresos y la meta no cambian: una compra no afecta el balance hasta
  * que se paga la tarjeta (ADR-014). «Mes base» = 2026-11 con las categorías `Arriendo` y `Mercado`; octubre no tiene
- * movimientos salvo que la prueba los siembre. Criterios en `criterios/04-recomendaciones.md`, «Revisión por el paquete
+ * movimientos salvo que la prueba los siembre. Criterios en `criteria/04-recommendations.md`, «Revisión por el paquete
  * 3.1.5» (CA-RF46-65 a 73; CA-RF46-64 está en `recomendaciones-categorias.integration.spec.ts`).
  */
 describe('GET /savings/recommendations con compras con tarjeta (RF-46, integración)', () => {

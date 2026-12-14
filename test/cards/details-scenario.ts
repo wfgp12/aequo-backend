@@ -3,7 +3,7 @@ import type { TestPurchase } from './projection-scenario.js';
 
 /**
  * Datos y valores esperados del paquete 5.3.6 (detalle por compra en la proyección de la tarjeta), tal como están en
- * `criterios/05-cards.md`. Sin importar nada de Nest ni de producción: los usan la prueba de la función pura y las de
+ * `criteria/05-cards.md`. Sin importar nada de Nest ni de producción: los usan la prueba de la función pura y las de
  * HTTP. Vive en test/ (no es producción). Los valores salen de los de 5.3.1 (`projection-scenario.ts`).
  */
 

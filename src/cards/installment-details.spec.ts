@@ -16,7 +16,7 @@ import {
 import { calculateInstallmentDetails } from './installment-details.js';
 
 // Paquete 5.3.6 (RF-31): el detalle por compra de las cuotas vigentes en un mes.
-// Es una función pura: no hay Nest, ni base, ni red. Los valores vienen de criterios/05-tarjetas.md.
+// Es una función pura: no hay Nest, ni base, ni red. Los valores vienen de criteria/05-cards.md.
 describe('Detalle por compra de las cuotas vigentes de un mes', () => {
   const { A, B, C, D, E, F, G } = PURCHASES;
 

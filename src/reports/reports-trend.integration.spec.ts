@@ -7,7 +7,7 @@ import {
 
 /**
  * Evolución del balance mes a mes (RF-19, paquete 3.1.3): `GET /reports/trend`. Integración con el guard de sesión
- * real y MongoDB simulado. Criterios en `criterios/03-reportes-comparacion-evolucion.md` (CA-RF19-01 a CA-RF19-17).
+ * real y MongoDB simulado. Criterios en `criteria/03-reports-comparison-trend.md` (CA-RF19-01 a CA-RF19-17).
  */
 describe('GET /reports/trend (integración: guard de sesión real y MongoDB simulado)', () => {
   const environment = useTrendEnvironment();

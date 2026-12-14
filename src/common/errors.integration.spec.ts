@@ -20,7 +20,7 @@ import {
 } from '../../test/errors/errors-harness.js';
 import { computeFingerprint } from '../idempotency/fingerprint.js';
 
-// Paquete 8.3.8: toda respuesta de error es `{ statusCode, error, message, code, action? }` (criterios/08-errores.md).
+// Paquete 8.3.8: toda respuesta de error es `{ statusCode, error, message, code, action? }` (criteria/08-errors.md).
 const ObjectId = mongoose.Types.ObjectId;
 const FOREIGN = new ObjectId(OTHER_USER_ID);
 const MISSING = '665f1c2e9b1d4a0012ab0000';

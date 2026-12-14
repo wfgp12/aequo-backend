@@ -8,7 +8,7 @@ import {
 
 /**
  * Datos y valores de referencia del paquete 5.3.2 (registro del pago de una tarjeta), tal como están en
- * `criterios/05-cards.md` («Valores de referencia» y «Datos de las pruebas»). Vive en test/ (no es producción).
+ * `criteria/05-cards.md` («Valores de referencia» y «Datos de las pruebas»). Vive en test/ (no es producción).
  *
  * Los valores se calcularon aparte del código del repo (aritmética decimal de 50 dígitos): el total estimado del
  * escenario base de 5.3.1 y su diferencia con cada pago (`difference = paid − estimated`). Se verifican con 6 decimales
