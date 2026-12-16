@@ -433,6 +433,7 @@ describe('GET /reports/comparison (integración: guard de sesión real y MongoDB
         {
           categoryId: home._id.toString(),
           name: 'Hogar',
+          systemKey: 'HOME',
           total: 1_000_000,
           percentage: 100,
         },
@@ -451,6 +452,7 @@ describe('GET /reports/comparison (integración: guard de sesión real y MongoDB
         {
           categoryId: food._id.toString(),
           name: 'Alimentación',
+          systemKey: 'FOOD',
           total: 1_254_700,
           percentage: 100,
         },

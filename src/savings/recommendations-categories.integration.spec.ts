@@ -42,6 +42,7 @@ describe('GET /savings/recommendations: gasto por categoría y mes anterior (RF-
       data: {
         categoryId: market,
         name: 'Mercado',
+        systemKey: null,
         monthSpending: 600_000,
         previousMonthSpending: 400_000,
         increase: 200_000,

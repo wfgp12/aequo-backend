@@ -9,6 +9,7 @@ describe('Recomendaciones de ahorro (RF-46)', () => {
   type Category = {
     categoryId: string;
     name: string;
+    systemKey: string | null;
     monthSpending: number;
     previousMonthSpending: number;
   };
@@ -35,6 +36,7 @@ describe('Recomendaciones de ahorro (RF-46)', () => {
   ): Category => ({
     categoryId: categoryId ?? `cat-${name.toLowerCase()}`,
     name,
+    systemKey: null,
     monthSpending,
     previousMonthSpending,
   });
@@ -331,6 +333,7 @@ describe('Recomendaciones de ahorro (RF-46)', () => {
         data: {
           categoryId: 'cat-mercado',
           name: 'Mercado',
+          systemKey: null,
           monthSpending: 600000,
           previousMonthSpending: 400000,
           increase: 200000,

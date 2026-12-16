@@ -116,6 +116,31 @@ describe('Swagger de los reportes con compras con tarjeta (paquete 3.1.5)', () =
     );
   });
 
+  it('CA-RF47-09 la entrada de categoría de los dos reportes documenta systemKey', () => {
+    const entryOf = (dto: string) =>
+      schema(dto)?.properties?.categories?.items?.$ref;
+    for (const dto of ['CategoriesResponseDto', 'ComparisonPeriodDto'])
+      expect(entryOf(dto)).toBe('#/components/schemas/CategorySpendingDto');
+
+    const field = schema('CategorySpendingDto')?.properties?.systemKey;
+
+    expect(field, 'systemKey no está documentado').toBeDefined();
+    expect(field.type).toBe('string');
+    expect(field.nullable).toBe(true);
+    expect(field.example).toBeDefined();
+    for (const key of [
+      'FOOD',
+      'TRANSPORT',
+      'HOME',
+      'HEALTH',
+      'SALARY',
+      'OTHER_EXPENSES',
+      'OTHER_INCOME',
+      'null',
+    ])
+      expect(field.description).toContain(key);
+  });
+
   it('CA-RF18-33 la etiqueta reports recoge las compras con tarjeta y deja de decir que solo cuenta egresos ordinarios', () => {
     const description = plain(tag('reports'));
 

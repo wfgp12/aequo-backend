@@ -772,6 +772,7 @@ describe('GET /reports/categories (integración: guard de sesión real y MongoDB
           'categoryId',
           'name',
           'percentage',
+          'systemKey',
           'total',
         ]);
         expect(typeof item.name).toBe('string');

@@ -40,6 +40,7 @@ describe('GET /reports/categories con compras con tarjeta (integración: guard d
       {
         categoryId: environment.home._id.toString(),
         name: 'Hogar',
+        systemKey: 'HOME',
         total: 1_254_700,
         percentage: 100,
       },
@@ -202,6 +203,7 @@ describe('GET /reports/categories con compras con tarjeta (integración: guard d
       {
         categoryId: null,
         name: 'Sin categoría',
+        systemKey: null,
         total: 30_000,
         percentage: 100,
       },
@@ -344,6 +346,7 @@ describe('GET /reports/categories con compras con tarjeta (integración: guard d
         'categoryId',
         'name',
         'percentage',
+        'systemKey',
         'total',
       ]);
       expect(typeof entry.categoryId).toBe('string');

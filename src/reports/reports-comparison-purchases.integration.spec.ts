@@ -426,6 +426,7 @@ describe('Compras con tarjeta en reportes por meses (integración: guard de sesi
             'categoryId',
             'name',
             'percentage',
+            'systemKey',
             'total',
           ]);
         }
