@@ -11,6 +11,7 @@ import {
   PENDING_OBLIGATIONS,
   row,
   seedBaseData,
+  seedTransport,
   summary,
   summaryOf,
 } from '../../test/budgets/summary-scenario.js';
@@ -264,6 +265,40 @@ describe('Presupuesto frente a real: GET /budgets/summary (integración)', () =>
     expect(categoryNamed(body, 'Alimentación')!.actual).toBeCloseTo(0.3, 6);
     expect(categoryNamed(body, 'Alimentación')!.difference).toBeCloseTo(0, 6);
     expect(body.pending.cards).toBeCloseTo(REFERENCE_INSTALLMENT, 6);
+  });
+
+  it('CA-RF42-12 el porcentaje es lo gastado sobre lo presupuestado, sin tope y null sin presupuestado', async () => {
+    const transport = await seedTransport(e);
+    const services = await e.seedCategory('Servicios', 'EXPENSE', USER_ID);
+    const technology = await e.seedCategory('Tecnología', 'EXPENSE', USER_ID);
+    await e.seedBudget({ categoryId: e.food._id, amount: 600000 });
+    await e.seedBudget({ categoryId: transport._id, amount: 150000 });
+    await e.seedObligation({ categoryId: services._id, budgetedAmount: 120000 });
+    await e.seedObligation({ categoryId: services._id, budgetedAmount: 60000 });
+    await expense(e, e.food._id, 750000, '2026-12-05');
+    await expense(e, services._id, 45000, '2026-12-05');
+    await expense(e, technology._id, 80000, '2026-12-05');
+
+    const body = await summaryOf(e);
+    const percentageOf = (name: string) => categoryNamed(body, name)!.percentage;
+
+    expect(percentageOf('Alimentación')).toBeCloseTo(125, 6);
+    expect(percentageOf('Transporte')).toBe(0);
+    expect(percentageOf('Servicios')).toBeCloseTo(25, 6);
+    expect(percentageOf('Tecnología')).toBeNull();
+    expect(Object.keys(body.totals).sort((a, b) => a.localeCompare(b))).toEqual(['actual', 'budgeted', 'projected']);
+  });
+
+  it('CA-RF42-12 con presupuesto y obligaciones, el porcentaje es sobre el presupuesto', async () => {
+    const services = await e.seedCategory('Servicios', 'EXPENSE', USER_ID);
+    await e.seedBudget({ categoryId: services._id, amount: 250000 });
+    await e.seedObligation({ categoryId: services._id, budgetedAmount: 120000 });
+    await e.seedObligation({ categoryId: services._id, budgetedAmount: 60000 });
+    await expense(e, services._id, 100000, '2026-12-05');
+
+    const body = await summaryOf(e);
+
+    expect(categoryNamed(body, 'Servicios')!.percentage).toBeCloseTo(40, 6);
   });
 
   it('CA-RF42-11 con gasto, proyecta lo gastado más lo pendiente; lo pagado no suma', async () => {

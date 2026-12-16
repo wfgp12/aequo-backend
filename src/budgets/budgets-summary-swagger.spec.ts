@@ -75,11 +75,12 @@ describe('Swagger de GET /budgets/summary (paquete 7.1.3)', () => {
       'categoryId',
       'difference',
       'name',
+      'percentage',
       'projected',
       'systemKey',
     ]);
     expect(keys(fields.totals)).toEqual(['actual', 'budgeted', 'projected']);
-    for (const field of ['budgeted', 'difference']) {
+    for (const field of ['budgeted', 'difference', 'percentage']) {
       expect(propertiesOf(fields.categories)[field].nullable, `${field} admite null`).toBe(true);
     }
   });

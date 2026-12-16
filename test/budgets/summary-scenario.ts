@@ -39,6 +39,7 @@ export const row = (
   actual: close(actual),
   difference: close(difference),
   projected: close(projected),
+  percentage: close(budgeted === null ? null : (actual / budgeted) * 100),
 });
 
 /** Una entrada de `pending.byCard`. */

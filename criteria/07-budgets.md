@@ -670,12 +670,12 @@ In: the calculation and reading of (1) the amount pending payment of a month (RF
     total: number,              // obligations + cards
     byCard: [ { cardId, name, estimated, paid, pending } ]
   },
-  categories: [ { categoryId, name, systemKey, budgeted, actual, difference, projected } ],
+  categories: [ { categoryId, name, systemKey, budgeted, actual, difference, projected, percentage } ],
   totals: { budgeted, actual, projected }
 }
 ```
 
-`budgeted` and `difference` are `number | null`; everything else is a number (ids and names are strings; `categoryId` and `systemKey` may be `null`). Amounts in pesos, unrounded. Errors: 400 `VALIDATION_ERROR`, 401 `INVALID_SESSION`, 500 `INTERNAL_ERROR`.
+`budgeted`, `difference` and `percentage` are `number | null`; everything else is a number (ids and names are strings; `categoryId` and `systemKey` may be `null`). Amounts in pesos, unrounded. Errors: 400 `VALIDATION_ERROR`, 401 `INVALID_SESSION`, 500 `INTERNAL_ERROR`.
 
 Pure function (D35): `calculateBudgetSummary` in `src/budgets/budget-summary.ts`.
 
@@ -687,7 +687,7 @@ calculateBudgetSummary({
   cards:       { cardId: string; estimated: number; paid: number }[],
 }) => {
   pending:    { obligations, cards, total, byCard: { cardId, estimated, paid, pending }[] },
-  categories: { categoryId, budgeted, actual, difference, projected }[],
+  categories: { categoryId, budgeted, actual, difference, projected, percentage }[],
   totals:     { budgeted, actual, projected },
 }
 ```
@@ -712,7 +712,7 @@ The amounts of the criteria are shown with 2 decimals; the response is unrounded
 
 ### Decisions approved by the developer (2026-12-16)
 
-The developer approved option (a), the recommended one, in D25 to D37; the criteria below reflect it.
+The developer approved option (a), the recommended one, in D25 to D37; the criteria below reflect it. D38 was added at the request of the frontend and approved the same day.
 
 > Approved decision: **D25 — Route and shape.** (a) **Recommended:** a single `GET /budgets/summary?period` with the contract above: CU-24 is one screen and it avoids reading the same data twice; `byCard` lets the screen explain the card figure without recalculating it (RNF-11). (b) Two routes (`…/pending` and `…/comparison`). (c) As (a) without `byCard`.
 
@@ -739,6 +739,8 @@ The developer approved option (a), the recommended one, in D25 to D37; the crite
 > Approved decision: **D36 — `period`.** (a) **Recommended:** required, as in the other budget routes; no `X-Time-Zone`. (b) Optional, the current month of the `X-Time-Zone`.
 
 > Approved decision: **D37 — Spreadsheet values.** The promoter's spreadsheet («Presupuesto_v2», Numbers) is not in `docs` and there are no values from it for this calculation; only the installment reference (1.254.700, 12, 29,21 % → 119.802,13). The figures below come from the FRs, ADR-014 and the formula, under the recommended options. (a) **Recommended:** approve them and proceed with the implementation; the comparison with the spreadsheet stays open as an issue until the promoter provides an example month (budgeted, actual, obligations, card payments and resulting totals), and a mismatch is corrected, with approval. (b) Block the package until then.
+
+> Approved decision: **D38 — Percentage used per category.** Each entry of `categories` also has `percentage`: `actual / budgeted × 100`, unrounded (RNF-11) and not capped (it can exceed 100); `null` when `budgeted` is `null`. `budgeted` is that of D29 (the budget or, without it, the sum of the obligations). `totals` has no percentage.
 
 ---
 
@@ -813,13 +815,13 @@ The developer approved option (a), the recommended one, in D25 to D37; the crite
 - **When** `GET /budgets/summary?period=2026-12`
 - **Then** `categories` has exactly, in this order:
 
-| Category | `budgeted` | `actual` | `difference` | `projected` |
-|---|---|---|---|---|
-| Alimentación | 600000 | 300000,50 | −299999,50 | 300000,50 |
-| Hogar | 1200000 | 1250000 | 50000 | 1250000 |
-| Servicios | 250000 | 0 | −250000 | 250000 |
-| Tecnología | `null` | 1254700 | `null` | 1254700 |
-| Transporte | 150000 | 0 | −150000 | 150000 |
+| Category | `budgeted` | `actual` | `difference` | `projected` | `percentage` |
+|---|---|---|---|---|---|
+| Alimentación | 600000 | 300000,50 | −299999,50 | 300000,50 | 50,000083 |
+| Hogar | 1200000 | 1250000 | 50000 | 1250000 | 104,166667 |
+| Servicios | 250000 | 0 | −250000 | 250000 | 0 |
+| Tecnología | `null` | 1254700 | `null` | 1254700 | `null` |
+| Transporte | 150000 | 0 | −150000 | 150000 | 0 |
 
 - **And** `totals` is `{ budgeted: 2200000, actual: 2804700,50, projected: 3204700,50 }`
 
@@ -877,6 +879,12 @@ The developer approved option (a), the recommended one, in D25 to D37; the crite
 - **When** «Energía» (120.000) is paid with 130.000, both in the month and in Servicios
 - **Then** `actual` is 130000 and `projected` 190000; a paid obligation does not add to it
 - **And** with `actual` 0, `projected` is the larger of the budget and the pending obligations: 250000 with 180.000 pending, 300000 if the pending ones add 300.000, and 180000 without a budget
+
+### CA-RF42-12 — Percentage used of what was budgeted (D38)
+- **Given** Alimentación with budget 600.000 and 750.000 spent; Transporte with budget 150.000 and nothing spent; Servicios without budget, with obligations of 120.000 and 60.000 and 45.000 spent; and Tecnología without budget or obligations, with 80.000 spent
+- **When** the month is queried
+- **Then** `percentage` is, respectively, 125 (not capped), 0, 25 and `null`, and `totals` has only `budgeted`, `actual` and `projected`
+- **And** with a budget of 250.000 and those obligations in Servicios and 100.000 spent, `percentage` is 40: over the budget, not over the obligations (D29)
 
 ---
 

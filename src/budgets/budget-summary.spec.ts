@@ -26,6 +26,7 @@ interface Output {
     actual: number;
     difference: number | null;
     projected: number;
+    percentage: number | null;
   }[];
   totals: { budgeted: number; actual: number; projected: number };
 }
@@ -57,6 +58,7 @@ const entry = (
   actual: close(actual),
   difference: close(difference),
   projected: close(projected),
+  percentage: close(budgeted === null ? null : (actual / budgeted) * 100),
 });
 
 const cardEntry = (cardId: string, estimated: number, paid: number, pending: number) => ({
@@ -275,6 +277,43 @@ describe('calculateBudgetSummary: presupuesto frente a real (RF-42)', () => {
     });
 
     expect(services.projected).toBeCloseTo(projected, 6);
+  });
+
+  it('CA-RF42-12 el porcentaje es lo gastado sobre lo presupuestado, sin tope y null sin presupuestado', () => {
+    const input = {
+      budgets: [
+        { categoryId: 'alimentacion', amount: 600000 },
+        { categoryId: 'transporte', amount: 150000 },
+      ],
+      obligations: [obligation('servicios', 120000, true), obligation('servicios', 60000)],
+      spending: [
+        { categoryId: 'alimentacion', amount: 750000 },
+        { categoryId: 'servicios', amount: 45000 },
+        { categoryId: 'tecnologia', amount: 80000 },
+      ],
+    };
+
+    const [food, services, technology, transport] = categoriesOf(input);
+
+    expect(food.percentage).toBeCloseTo(125, 6);
+    expect(services.percentage).toBeCloseTo(25, 6);
+    expect(technology.percentage).toBeNull();
+    expect(transport.percentage).toBe(0);
+    expect(Object.keys(summarize(input).totals).sort((a, b) => a.localeCompare(b))).toEqual([
+      'actual',
+      'budgeted',
+      'projected',
+    ]);
+  });
+
+  it('CA-RF42-12 con presupuesto y obligaciones, el porcentaje es sobre el presupuesto', () => {
+    const [services] = categoriesOf({
+      budgets: [{ categoryId: 'servicios', amount: 250000 }],
+      obligations: [obligation('servicios', 120000, true), obligation('servicios', 60000)],
+      spending: [{ categoryId: 'servicios', amount: 100000 }],
+    });
+
+    expect(services.percentage).toBeCloseTo(40, 6);
   });
 
   it('CA-RF42-11 con gasto, proyecta lo gastado más lo pendiente; lo pagado no suma', () => {
