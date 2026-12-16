@@ -361,6 +361,7 @@ describe('GET /reports/categories (integración: guard de sesión real y MongoDB
   const entry = (category: Doc, total: number) => ({
     categoryId: category.id,
     name: category.name,
+    systemKey: null,
     total,
   });
 
@@ -645,7 +646,12 @@ describe('GET /reports/categories (integración: guard de sesión real y MongoDB
         expect(body.total).toBe(100000);
         expect(withoutPercentage(body.categories)).toEqual([
           entry(home, 70000),
-          { categoryId: null, name: 'Sin categoría', total: 30000 },
+          {
+            categoryId: null,
+            name: 'Sin categoría',
+            systemKey: null,
+            total: 30000,
+          },
         ]);
         expect(body.categories[1].percentage).toBeCloseTo(30, 10);
       },
