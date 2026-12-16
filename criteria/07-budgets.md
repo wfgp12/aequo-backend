@@ -1,6 +1,6 @@
 # Acceptance criteria — 7. Budget and indicators
 
-Status: 7.1.1 Approved (2026-12-10) · 7.1.2 Approved (2026-12-10)
+Status: 7.1.1 Approved (2026-12-10) · 7.1.2 Approved (2026-12-10) · 7.1.3 Approved (2026-12-16)
 
 ## Package 7.1.1 — Model the Budget and FixedObligation entities (RF-39, RF-40)
 
@@ -634,3 +634,272 @@ Option (a), the recommended one, was approved in D13 to D19 and D21 to D24; the 
 - **Then** it retries once and responds 200 with the new amount and a single document
 - **And** if the retry also hits a duplicate key, it does not retry again: it responds 500 `INTERNAL_ERROR` and nothing is saved
 - **And** any other failure of the write is not retried: it responds 500 `INTERNAL_ERROR` and nothing is saved
+
+---
+
+## Package 7.1.3 — Amount pending payment and budget versus actual (RF-41, RF-42)
+
+Status: Approved (2026-12-16)
+
+### Scope
+
+In: the calculation and reading of (1) the amount pending payment of a month (RF-41) and (2) the comparison per category between budgeted and actual (RF-42), with their Swagger documentation. WBS criterion: «The results match those of the promoter's spreadsheet for the same data» (see D37: those values are not available).
+
+**Not** in: screens (7.1.4); indicators (RF-43); recurring incomes and contributions (7.2); saving any total; debts with people (RF-41 only names obligations and card payments; D22); any change to the budget, obligation, card or report endpoints.
+
+**Known limits:** card fixed charges have no category, so they count in the pending amount (card estimate) but never in the actual spending of a category (same as `GET /reports/categories`); they have no history, so an active charge also applies to past months (approved in 5.3.1). An obligation that duplicates a card fixed charge counts twice until it is marked as paid: they are not matched by name or amount. Card payments count in the month of their date (D28): December's installment paid on `2027-01-02` leaves December pending and makes January show less than what is owed.
+
+### Sources
+
+- RF-41: «view the amount pending payment for the month, corresponding to the fixed obligations not yet marked as paid and the estimated card payments».
+- RF-42: «view the comparison between budgeted and actual per category, using the budgeted value as projection while there is no actual value».
+- CU-24: pending = unpaid obligations plus estimated card payments; alternative 1a, «the month has no budget: the system shows only the actual».
+- ADR-014: spending per category counts card purchases in the month of the purchase and excludes card payments and debt payments. RNF-11: full precision, rounding only when presenting.
+- Already approved: card projection (5.3.1: `total` = current installments + active fixed charges) and paid amount per month (5.3.2: card payments by the month of their `date`).
+
+### Contract (approved, D25 and D35)
+
+`GET /budgets/summary?period=YYYY-MM`. Requires a session; no side effects; no `Idempotency-Key`; no `X-Time-Zone`.
+
+```
+200 {
+  period: "YYYY-MM",
+  pending: {
+    obligations: number,        // sum of budgetedAmount of the unpaid obligations of the month
+    cards: number,              // sum of byCard[].pending
+    total: number,              // obligations + cards
+    byCard: [ { cardId, name, estimated, paid, pending } ]
+  },
+  categories: [ { categoryId, name, systemKey, budgeted, actual, difference, projected } ],
+  totals: { budgeted, actual, projected }
+}
+```
+
+`budgeted` and `difference` are `number | null`; everything else is a number (ids and names are strings; `categoryId` and `systemKey` may be `null`). Amounts in pesos, unrounded. Errors: 400 `VALIDATION_ERROR`, 401 `INVALID_SESSION`, 500 `INTERNAL_ERROR`.
+
+Pure function (D35): `calculateBudgetSummary` in `src/budgets/budget-summary.ts`.
+
+```
+calculateBudgetSummary({
+  budgets:     { categoryId: string; amount: number }[],
+  obligations: { categoryId: string; budgetedAmount: number; paid: boolean }[],
+  spending:    { categoryId: string | null; amount: number }[],   // several entries of a category add up
+  cards:       { cardId: string; estimated: number; paid: number }[],
+}) => {
+  pending:    { obligations, cards, total, byCard: { cardId, estimated, paid, pending }[] },
+  categories: { categoryId, budgeted, actual, difference, projected }[],
+  totals:     { budgeted, actual, projected },
+}
+```
+
+It receives the data of one user and one month already filtered; it does not add names or sort by name (the service does). It drops the cards with `estimated` 0 and `paid` 0 and keeps the others in the order received; the order of its `categories` is not part of its contract.
+
+In the response, `byCard` and `categories` are ordered by name, ignoring case and accents («Sin categoría» last).
+
+### Base data
+
+User with month `2026-12`:
+
+- Categories: «Alimentación», «Transporte», «Hogar» (general), «Servicios», «Tecnología» (personal).
+- Budgets: Alimentación 600.000; Transporte 150.000; Servicios 250.000.
+- Obligations: «Arriendo» (Hogar, 1.200.000), paid with an expense of 1.250.000 on `2026-12-05` in Hogar; «Energía» (Servicios, 120.000) and «Agua» (Servicios, 60.000), pending.
+- Expenses in Alimentación: 200.000,50 on `2026-12-01` and 100.000 on `2026-12-31`.
+- Card «Visa», E.A. 29,21 %: purchase of 1.254.700 in 12 installments, Tecnología, dated `2026-12-10`, first payment `2026-12`; active fixed charge 30.000 and inactive fixed charge 99.999.
+- Card payment of 50.000 to «Visa» on `2026-12-15`.
+- Noise that must not count: a budget of 999.000 and a pending obligation of 777.000 in `2026-11`; expenses of 999.999 on `2026-11-30` and 888.888 on `2027-01-01`; in December, an income of 5.000.000, a loan received of 300.000 and a debt payment of 90.000.
+
+The amounts of the criteria are shown with 2 decimals; the response is unrounded and the tests compare to 6 decimals (99.802,133172; 149.802,133172; 279.802,133172).
+
+### Decisions approved by the developer (2026-12-16)
+
+The developer approved option (a), the recommended one, in D25 to D37; the criteria below reflect it.
+
+> Approved decision: **D25 — Route and shape.** (a) **Recommended:** a single `GET /budgets/summary?period` with the contract above: CU-24 is one screen and it avoids reading the same data twice; `byCard` lets the screen explain the card figure without recalculating it (RNF-11). (b) Two routes (`…/pending` and `…/comparison`). (c) As (a) without `byCard`.
+
+> Approved decision: **D26 — Card payments already registered.** (a) **Recommended:** «pending» is what is still missing: per card, `max(0, estimated − paid)`, where `estimated` is the `total` of the projection of the month and `paid` the card payments dated in that month; paying extra on one card does not reduce another. (b) The pending amount is the whole estimate, whether paid or not (a paid card would stay «pending», unlike a paid obligation). (c) Net all cards together.
+
+> Approved decision: **D27 — Cents left after paying.** The estimate is unrounded (119.802,13317…) and the user pays 119.802 or 119.802,13. (a) **Recommended:** a card with `estimated − paid < 0,5` has pending 0, the same frontier as a settled debt (6.2.4); otherwise the exact difference. The comparison is made in millionths of a peso, as debts do, to absorb floating-point noise; what is returned is not rounded. (b) Exact difference: a paid card would show pending 0,13.
+
+> Approved decision: **D28 — Unpaid amounts of earlier months.** (a) **Recommended:** they are not carried over: the month shows only its own obligations, card estimate and card payments (each obligation belongs to one `period`, D2); what was overpaid in a month is not carried either. Consequence: a card payment counts in the month of its date, so December's installment paid on `2027-01-02` leaves December pending and reduces January, which shows less than what is owed. It is warned about in Swagger. (b) Add the arrears of previous months: it needs a starting month and a balance per card that no RF describes.
+
+> Approved decision: **D29 — What «budgeted» is in a category.** RF-39 (budget per category) and RF-40 (obligations with budgeted value and category) both give a budgeted value. (a) **Recommended:** the category's budget if it exists; if not, the sum of the `budgetedAmount` of its obligations of the month, paid and pending; if neither, `null`. The budget is not added to the obligations, so nothing counts twice; a category with rent registered only as an obligation does not look unbudgeted. (b) Only the budget: obligations do not take part in RF-42. (c) Budget plus obligations (counts twice when the budget already includes them). (d) The greater of the two.
+
+> Approved decision: **D30 — Projected value.** Example: Servicios, budget 250.000, «Energía» paid with 130.000 and «Agua» (60.000) pending. (a) **Recommended:** if `actual` is greater than 0, `actual` plus the pending obligations of the category; if `actual` is 0, the larger of the budget (0 if there is none) and the pending obligations (example: 190.000). The budgeted value stands in for what has no actual value yet, known pending debt is not forgotten and a paid obligation never adds to `projected`, so money paid from another month or category is not projected again by its obligation. A category that does have a budget still projects it while its `actual` is 0, even if its obligation was paid elsewhere. (b) The literal wording of RF-42 per category: `actual` if it is greater than 0; if not, `budgeted` (130.000: forgets «Agua», and counts twice an obligation paid elsewhere). (c) The greater of `actual` and `budgeted` (250.000).
+
+> Approved decision: **D31 — Which categories appear.** (a) **Recommended:** those with a budget, an obligation (D29) or actual spending in the month; with `name` and `systemKey` (as in `GET /reports/categories`), ordered by name ignoring case and accents; spending whose category cannot be found goes to one entry `categoryId: null`, «Sin categoría», at the end. (b) All expense categories, with zeros. (c) Only those with a budget (contradicts CU-24 1a).
+
+> Approved decision: **D32 — No budget and sign of the difference.** (a) **Recommended:** `budgeted: null`, `difference: null`, `projected = actual` (without budget there are no pending obligations either, D29); `difference = actual − budgeted` (positive = exceeded), the same sense as `paid − total` in cards. (b) `budgeted: 0` without budget (every expense would look exceeded). (c) Return `remaining = budgeted − actual`.
+
+> Approved decision: **D33 — Totals.** (a) **Recommended:** `totals` = sum of `budgeted` (nulls count as 0), of `actual` and of `projected` over all entries; no total difference, because it would mix categories with and without budget. (b) Also `difference` over the budgeted categories only. (c) No totals.
+
+> Approved decision: **D34 — Obligation paid with an expense of another month or category** (allowed by D16). (a) **Recommended:** `actual` comes only from the movements, by their date and category, so it matches the reports (ADR-014); the obligation just stops being pending. Example: December's rent paid on `2026-11-30` adds to November's actual and December's Hogar shows actual 0 (and, without a budget, projected 0, D30). (b) Attribute the paid amount to the month and category of the obligation: no longer matches the reports.
+
+> Approved decision: **D35 — Where the calculation lives.** (a) **Recommended:** the pure function of the contract, tested directly (and measured by Stryker), plus HTTP tests, as in 5.3.1. (b) HTTP tests only, without code names.
+
+> Approved decision: **D36 — `period`.** (a) **Recommended:** required, as in the other budget routes; no `X-Time-Zone`. (b) Optional, the current month of the `X-Time-Zone`.
+
+> Approved decision: **D37 — Spreadsheet values.** The promoter's spreadsheet («Presupuesto_v2», Numbers) is not in `docs` and there are no values from it for this calculation; only the installment reference (1.254.700, 12, 29,21 % → 119.802,13). The figures below come from the FRs, ADR-014 and the formula, under the recommended options. (a) **Recommended:** approve them and proceed with the implementation; the comparison with the spreadsheet stays open as an issue until the promoter provides an example month (budgeted, actual, obligations, card payments and resulting totals), and a mismatch is corrected, with approval. (b) Block the package until then.
+
+---
+
+## RF-41 — Amount pending payment of the month
+
+### CA-RF41-01 — Unpaid obligations plus what is still due on the cards
+- **Given** the base data
+- **When** `GET /budgets/summary?period=2026-12`
+- **Then** it responds 200 with `period` `2026-12`, `pending.obligations` 180000, `pending.cards` 99802,13, `pending.total` 279802,13 and `byCard` with one entry: «Visa», `estimated` 149802,13, `paid` 50000, `pending` 99802,13 (figures to 2 decimals; unrounded in the response)
+
+### CA-RF41-02 — A paid obligation stops adding (CU-23)
+- **Given** the base data
+- **When** «Energía» is paid for 150.000 (more than budgeted) or for 1.000 (less), or with an expense of another month or with a card purchase
+- **Then** `pending.obligations` is 60000 in every case
+- **And** after undoing that payment, or deleting the expense or purchase that paid it, it is 180000 again
+
+### CA-RF41-03 — Only the obligations of the queried month
+- **Given** the base data
+- **When** `2026-11`, `2027-01` and a month without any data of obligations are queried
+- **Then** `pending.obligations` is, respectively, 777000, 0 and 0: what is unpaid is not carried to the next month (D28)
+
+### CA-RF41-04 — The card estimate is that of the projection
+- **Given** a card with an installment purchase, a cash advance, a single interest-free installment, an active and an inactive fixed charge, a purchase whose first payment is after the month and one already finished
+- **When** the summary of a month is queried
+- **Then** the card's `estimated` equals the `total` of `GET /cards/:cardId/projection?month=` for that month: current installments of purchases and cash advances plus active charges
+- **And** an active charge also counts in a past month
+
+### CA-RF41-05 — Payments are subtracted card by card (D26)
+- **Given** card A with `estimated` 149802,13 and two payments of the month adding 200.000, and card B with `estimated` 80.000 and no payments
+- **When** the summary is queried
+- **Then** A has `paid` 200000 and `pending` 0 (never negative), B has `pending` 80000 and `pending.cards` is 80000 (figures to 2 decimals; unrounded in the response)
+
+### CA-RF41-06 — Less than half a peso left is paid (D27)
+- **Given** a card whose estimate is one fixed charge of 1.000,50
+- **When** the payments of the month add 1.000, 1.000,01, 1.000,50 or 999
+- **Then** `pending` is, respectively, 0,50, 0, 0 and 1,50
+- **And** with the purchase of 1.254.700 in 12 installments and a payment of 119.802, `pending` is 0; with 119.801 it is 1,13 (to 2 decimals; unrounded in the response)
+
+### CA-RF41-07 — A payment counts in the month of its date
+- **Given** a card with a fixed charge of 100.000 and payments of 10.000 on `2026-11-30`, 20.000 on `2026-12-01`, 30.000 on `2026-12-31` and 40.000 on `2027-01-01`
+- **When** `2026-12` is queried
+- **Then** `paid` is 50000 and `pending` 50000
+
+### CA-RF41-08 — Only the card's payments reduce the card
+- **Given** a card with a fixed charge of 100.000
+- **When** there are, in the month, an ordinary expense, a debt payment, a loan received, a cash advance of that card and a payment to another card
+- **Then** this card's `paid` is 0 (the cash advance only raises `estimated` by its current installment)
+
+### CA-RF41-09 — Without data everything is zero
+- **Given** a user without budgets, obligations, cards or movements
+- **When** any month is queried
+- **Then** it responds 200 with `pending` `{ obligations: 0, cards: 0, total: 0, byCard: [] }`, `categories: []` and `totals` `{ budgeted: 0, actual: 0, projected: 0 }`
+
+### CA-RF41-10 — What does not add to the pending amount
+- **Given** budgets without obligations, a loan with a person with balance, ordinary expenses of the month and nothing else
+- **When** the month is queried
+- **Then** `pending.total` is 0
+- **And** an obligation «Streaming» of 30.000 and a card fixed charge «Streaming» of 30.000 add 60.000 together
+
+### CA-RF41-11 — Which cards appear in `byCard` and in which order
+- **Given** a card with nothing current and no payments in the month, and another with nothing current and a payment of the month
+- **When** the month is queried
+- **Then** the first does not appear and the second appears with `estimated` 0 and `pending` 0
+- **And** with cards «visa» and «Amex» with something to pay, `byCard` lists «Amex» first: by name, ignoring case and accents
+
+---
+
+## RF-42 — Budget versus actual per category
+
+### CA-RF42-01 — Budgeted, actual, difference and projected per category
+- **Given** the base data
+- **When** `GET /budgets/summary?period=2026-12`
+- **Then** `categories` has exactly, in this order:
+
+| Category | `budgeted` | `actual` | `difference` | `projected` |
+|---|---|---|---|---|
+| Alimentación | 600000 | 300000,50 | −299999,50 | 300000,50 |
+| Hogar | 1200000 | 1250000 | 50000 | 1250000 |
+| Servicios | 250000 | 0 | −250000 | 250000 |
+| Tecnología | `null` | 1254700 | `null` | 1254700 |
+| Transporte | 150000 | 0 | −150000 | 150000 |
+
+- **And** `totals` is `{ budgeted: 2200000, actual: 2804700,50, projected: 3204700,50 }`
+
+### CA-RF42-02 — Actual follows the cash-flow rule (ADR-014)
+- **Given** a month with an ordinary expense, a card purchase in 12 installments, an income, a loan received, a debt payment, a card payment, a cash advance and an active card fixed charge
+- **When** the month is queried
+- **Then** only the expense and the full value of the purchase (in the month it was bought, not its installments) count as `actual`
+- **And** in the following months that purchase adds nothing to `actual`, although its installment adds to the pending amount
+- **And** `actual` of each category equals that of `GET /reports/categories` for the same month
+
+### CA-RF42-03 — Month boundaries, without time zone
+- **Given** expenses and card purchases on the first and last day of `2026-12` and of `2028-02` (day 29), and on the adjacent days
+- **When** each month is queried, also sending `X-Time-Zone` `America/Bogota`, `Asia/Tokyo` or an invalid one
+- **Then** only those dated inside the month count and the header changes nothing
+
+### CA-RF42-04 — The budgeted value is the projection while there is no actual (D30)
+- **Given** a budget of 600.000 and no obligations
+- **When** the category has spent 0; 0,01; 600.000; or 700.000,75
+- **Then** `projected` is, respectively, 600000, 0,01, 600000 and 700000,75, and `difference` is −600000, −599999,99, 0 and 100000,75
+
+### CA-RF42-05 — A category without budget shows only the actual (CU-24 1a)
+- **Given** a month without budgets or obligations, with expenses in two categories
+- **When** the month is queried
+- **Then** both have `budgeted` `null`, `difference` `null` and `projected` equal to `actual`, and `totals.budgeted` is 0
+
+### CA-RF42-06 — Budget and obligations of the same category (D29)
+- **Given** Servicios with obligations of 120.000 (paid) and 60.000 (pending)
+- **When** it has a budget of 250.000, or it has none
+- **Then** `budgeted` is 250000 in the first case and 180000 in the second: they are never added together
+
+### CA-RF42-07 — Obligation paid in another month or category (D30, D34)
+- **Given** no budgets; «Arriendo» of December (Hogar, 1.200.000) paid with an expense of 1.200.000 on `2026-11-30` in Hogar, and «Agua» of December (Servicios, 60.000) paid with an expense of 60.000 in December in Alimentación
+- **When** both months are queried
+- **Then** November's Hogar has `actual` 1200000; December's Hogar has `budgeted` 1200000, `actual` 0, `difference` −1200000 and `projected` 0; December's Servicios has `budgeted` 60000, `actual` 0, `difference` −60000 and `projected` 0; December's Alimentación has `budgeted` `null`, `actual` 60000 and `projected` 60000
+- **And** December's `totals.projected` is 60000 and neither obligation is pending
+
+### CA-RF42-08 — Which categories appear and how (D31)
+- **Given** a general category and personal ones with a budget, an obligation or spending, one without anything, an income category with income, and an expense whose category no longer exists
+- **When** the month is queried
+- **Then** only those with budget, obligation or spending appear, each with `categoryId`, `name` and `systemKey` (`null` on personal ones), ordered by name ignoring case and accents; the orphan expense is in a last entry `categoryId` `null`, `name` «Sin categoría»
+
+### CA-RF42-09 — Changes are reflected immediately
+- **Given** the base data already queried
+- **When** an expense or purchase is edited (amount, date, category) or deleted, or a budget is replaced or deleted
+- **Then** the next query reflects it
+- **And** with a purchase of 40.000 added in «Servicios», deleting that category leaves no «Servicios» entry and «Otros egresos» has `budgeted` 180000 (its obligations; the 250.000 budget disappears, D11), `actual` 40000, `difference` −140000 and `projected` 220000; `pending.obligations` stays 180000
+
+### CA-RF42-10 — Full precision (RNF-11)
+- **Given** expenses of 0,10 and 0,20 and a budget of 0,30
+- **When** the month is queried
+- **Then** `actual` is 0,30 (to 6 decimals), `difference` is 0 (to 6 decimals) and nothing is rounded to pesos (the installment 119802,13317… is returned with its decimals)
+
+### CA-RF42-11 — Pending obligations in the projection (D30)
+- **Given** Servicios with budget 250.000 and the pending obligations «Energía» (120.000) and «Agua» (60.000)
+- **When** «Energía» (120.000) is paid with 130.000, both in the month and in Servicios
+- **Then** `actual` is 130000 and `projected` 190000; a paid obligation does not add to it
+- **And** with `actual` 0, `projected` is the larger of the budget and the pending obligations: 250000 with 180.000 pending, 300000 if the pending ones add 300.000, and 180000 without a budget
+
+---
+
+## RF-41 and RF-42 — Access, input and documentation
+
+### CA-RF41-12 — Invalid query
+- **When** `period` is missing, is `2026-13`, `2026-1`, `2026-12-01`, `abc` or repeated, or there is an unknown parameter (`userId`, `month`)
+- **Then** it responds 400 `VALIDATION_ERROR`
+
+### CA-RF41-13 — Without a session there is no access
+- **When** the route is called without a token or with an invalid one
+- **Then** it responds 401 `INVALID_SESSION`
+
+### CA-RF41-14 — Another user's data never counts
+- **Given** the user with the base data, and another user with budgets, obligations, cards, charges, purchases, card payments and expenses in the same month, some in the same general categories
+- **When** the user queries `2026-12`
+- **Then** the result is that of CA-RF41-01 and CA-RF42-01, and no id or name of the other user appears
+
+### CA-RF41-15 — Reading changes nothing
+- **Given** the base data
+- **When** the summary is queried twice
+- **Then** both responses are equal and no document is created, modified or deleted
+
+### CA-RF41-16 — Documented route
+- **When** `GET /budgets/summary` is consulted in Swagger
+- **Then** it has tag, summary, detailed description (what counts and what does not, D26 to D34, including that a card payment counts in the month of its date, so December's installment paid on 2 January leaves December pending and makes January show less than owed), session, the `period` parameter, every response field with description and example, and the responses 200, 400, 401 and 500
