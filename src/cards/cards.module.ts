@@ -33,5 +33,6 @@ import { CardsService } from './cards.service.js';
   ],
   controllers: [CardsController, ChargesController, PurchasesController, PaymentsController],
   providers: [CardsService, PurchasesService, PaymentsService],
+  exports: [CardsService],
 })
 export class CardsModule {}
