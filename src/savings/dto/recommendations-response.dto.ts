@@ -13,7 +13,7 @@ export class RecommendationDto {
   @ApiProperty({
     type: String,
     example:
-      'Tu gasto en Mercado subió $200.000 (50 %) frente al mes anterior.',
+      'Tu gasto en Alimentación subió $200.000 (50 %) frente al mes anterior.',
     description:
       'Texto en español listo para mostrar; los pesos van redondeados al entero y con punto de miles.',
   })
@@ -24,7 +24,8 @@ export class RecommendationDto {
     additionalProperties: true,
     example: {
       categoryId: '66a0b3c4d5e6f70012ab34cd',
-      name: 'Mercado',
+      name: 'Alimentación',
+      systemKey: 'FOOD',
       monthSpending: 600000,
       previousMonthSpending: 400000,
       increase: 200000,
@@ -33,7 +34,7 @@ export class RecommendationDto {
     description:
       'Cifras de la regla, sin redondear, para que el cliente arme su propio texto. Dependen del `code` (ver la descripción del endpoint).',
   })
-  data: Record<string, number | string>;
+  data: Record<string, number | string | null>;
 }
 
 export class RecommendationsResponseDto {

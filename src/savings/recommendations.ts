@@ -17,6 +17,8 @@ export enum RecommendationCode {
 export interface CategorySpending {
   categoryId: string;
   name: string;
+  /** Clave estable de las categorías generales; `null` en las del usuario (RF-47). */
+  systemKey: string | null;
   monthSpending: number;
   previousMonthSpending: number;
 }
@@ -34,7 +36,7 @@ export interface Recommendation {
   /** Texto en español listo para mostrar, con los pesos redondeados. */
   message: string;
   /** Cifras sin redondear (RNF-11) para que el cliente arme su propio texto. */
-  data: Record<string, number | string>;
+  data: Record<string, number | string | null>;
 }
 
 /** Una categoría se dispara cuando su gasto sube 30 % o más frente al mes anterior. */
@@ -86,6 +88,7 @@ const goalMet = (goalAmount: number, monthSavings: number): Recommendation => ({
 const categorySpike = ({
   categoryId,
   name,
+  systemKey,
   monthSpending,
   previousMonthSpending,
 }: CategorySpending): Recommendation => {
@@ -97,6 +100,7 @@ const categorySpike = ({
     data: {
       categoryId,
       name,
+      systemKey,
       monthSpending,
       previousMonthSpending,
       increase,

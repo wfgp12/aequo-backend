@@ -114,7 +114,7 @@ const monthSummary = (
  */
 function distributeSpending(
   groups: CategorySpend[],
-  names: Map<string, { _id: unknown; name: string }>,
+  names: Map<string, { _id: unknown; name: string; systemKey?: string | null }>,
 ): { total: number; categories: CategorySpendingDto[] } {
   const total = groups.reduce((sum, { total: spent }) => sum + spent, 0);
   const byCategory = new Map<string, CategorySpendingDto>();
@@ -129,6 +129,7 @@ function distributeSpending(
     const entry = byCategory.get(id) ?? {
       categoryId: id,
       name: category.name,
+      systemKey: category.systemKey ?? null,
       total: 0,
       percentage: 0,
     };
@@ -140,6 +141,7 @@ function distributeSpending(
     entries.push({
       categoryId: null,
       name: NO_CATEGORY,
+      systemKey: null,
       total: uncategorized,
       percentage: 0,
     });
