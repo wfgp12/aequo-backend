@@ -46,7 +46,7 @@ Devuelve los avisos de ahorro del mes para el usuario dueño de la sesión (CU-0
 1. \`NO_GOAL\`: el mes no tiene meta. \`data\`: \`monthSavings\`.
 2. \`EXPENSES_EXCEED_INCOME\`: con ingreso propio mayor que 0, los egresos lo superan. \`data\`: \`ownIncome\`, \`expenses\`, \`excess\`.
 3. \`GOAL_AT_RISK\`: hay meta mayor que 0 y el ahorro del mes no la alcanza. No se suma a \`EXPENSES_EXCEED_INCOME\`: si ese aviso aparece, este no. \`data\`: \`goalAmount\`, \`monthSavings\`, \`missing\`.
-4. \`CATEGORY_SPIKE\`: una categoría gastó 30 % o más que el mes anterior (con gasto el mes anterior). Solo se avisa la de **mayor aumento en pesos**; con empate gana la de mayor gasto del mes y luego la de nombre primero. \`data\`: \`categoryId\`, \`name\`, \`monthSpending\`, \`previousMonthSpending\`, \`increase\`, \`increasePercentage\`.
+4. \`CATEGORY_SPIKE\`: una categoría gastó 30 % o más que el mes anterior (con gasto el mes anterior). Solo se avisa la de **mayor aumento en pesos**; con empate gana la de mayor gasto del mes y luego la de nombre primero. \`data\`: \`categoryId\`, \`name\`, \`systemKey\` (la clave estable de las categorías generales, como \`FOOD\`, para traducir el nombre; \`null\` en las del usuario), \`monthSpending\`, \`previousMonthSpending\`, \`increase\`, \`increasePercentage\`.
 5. \`GOAL_MET\`: hay meta mayor que 0 y el ahorro del mes la alcanza. \`data\`: \`goalAmount\`, \`monthSavings\`, \`surplus\`.
 
 Una meta de monto 0 no es "sin meta" y no genera aviso de meta. Si ninguna regla aplica, \`recommendations\` es una lista vacía (\`[]\`) y es una respuesta válida. Los montos de \`data\` conservan la precisión completa; \`message\` los redondea al peso.

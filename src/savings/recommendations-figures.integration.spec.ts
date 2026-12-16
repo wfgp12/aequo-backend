@@ -58,7 +58,10 @@ describe('GET /savings/recommendations: contrato, mes y cifras (RF-46, integraci
         ]);
         expect(typeof recommended.message).toBe('string');
         for (const [field, value] of Object.entries(recommended.data)) {
-          if (field !== 'categoryId' && field !== 'name')
+          // `systemKey` no es una cifra: texto o `null` (RF-47).
+          if (field === 'systemKey')
+            expect(value === null || typeof value === 'string').toBe(true);
+          else if (field !== 'categoryId' && field !== 'name')
             expect(typeof value).toBe('number');
         }
       }

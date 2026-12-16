@@ -109,6 +109,7 @@ Devuelve en qué categorías se fue el gasto del usuario dueño de la sesión en
 - \`categories\`: una entrada por cada categoría con gasto en el periodo (las que no tienen gasto no aparecen), de mayor a menor \`total\` y, en empate, por \`name\` de la A a la Z. Las categorías generales y las personales del usuario cuentan igual.
 - \`percentage\` = \`total\` de la categoría ÷ \`total\` × 100, sin redondear (el redondeo lo hace el cliente); con la precisión completa los porcentajes suman 100.
 - \`name\` es siempre el nombre actual de la categoría: si se renombra, el reporte muestra el nombre nuevo con el mismo \`categoryId\`.
+- \`systemKey\`: la clave estable de la categoría del sistema (por ejemplo \`FOOD\`), para que el cliente traduzca el nombre; \`null\` en las categorías del usuario y en \`Sin categoría\`. Siempre viene.
 - Un gasto cuya categoría ya no se encuentra (no debería ocurrir: al eliminar una categoría sus movimientos pasan a "Otros") o que no tiene categoría no se pierde: se suma en una entrada con \`categoryId\` \`null\` y \`name\` \`Sin categoría\`.
 - Un periodo sin gastos responde \`200\` con \`total\` 0 y \`categories\` \`[]\`, no un error.
 - Se calcula al consultar: registrar, editar o eliminar un movimiento se refleja de inmediato.
@@ -200,7 +201,7 @@ Devuelve, mes a mes, las cifras del usuario dueño de la sesión para comparar s
 **Qué se compara (\`type\`, obligatorio)**
 - \`balance\`: cada elemento de \`periods\` trae \`{ period, balance }\`.
 - \`income-expenses\`: trae \`{ period, income, expenses }\`.
-- \`category\`: trae \`{ period, total, categories }\`, donde \`categories\` es una lista de \`{ categoryId, name, total, percentage }\`.
+- \`category\`: trae \`{ period, total, categories }\`, donde \`categories\` es una lista de \`{ categoryId, name, systemKey, total, percentage }\` (\`systemKey\` es la clave estable de la categoría del sistema; \`null\` en las categorías del usuario y en \`Sin categoría\`).
 - Cualquier otro valor (por ejemplo \`BALANCE\`, \`expenses\` o \`payment-method\`), o ninguno, responde \`400\` con el mensaje \`type debe ser uno de: balance, income-expenses, category\`.
 
 **Qué rango consulta (\`from\` y \`to\` son opcionales e independientes)**

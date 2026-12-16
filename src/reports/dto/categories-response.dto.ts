@@ -19,6 +19,15 @@ export class CategorySpendingDto {
   name: string;
 
   @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'FOOD',
+    description:
+      'Clave estable de las categorías generales (`FOOD`, `TRANSPORT`, `HOME`, `HEALTH`, `SALARY`, `OTHER_EXPENSES`, `OTHER_INCOME`) para que el cliente traduzca el nombre según el idioma del dispositivo; `name` queda como respaldo. Vale `null` en las categorías del usuario y en la entrada "Sin categoría". Siempre viene.',
+  })
+  systemKey: string | null;
+
+  @ApiProperty({
     type: Number,
     example: 600000,
     description:

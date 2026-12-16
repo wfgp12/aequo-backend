@@ -44,12 +44,13 @@ export class SavingsRecommendationsService {
     // El orden del reporte (mayor gasto, luego nombre) desempata de forma estable (E5). Se omiten «Sin categoría»
     // (E2) y las categorías sin gasto este mes: no pueden dispararse.
     const spendingByCategory = current.categories.flatMap(
-      ({ categoryId, name, total }) =>
+      ({ categoryId, name, systemKey, total }) =>
         categoryId
           ? [
               {
                 categoryId,
                 name,
+                systemKey,
                 monthSpending: total,
                 previousMonthSpending: previousSpending.get(categoryId) ?? 0,
               },

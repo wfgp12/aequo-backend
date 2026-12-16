@@ -143,6 +143,13 @@ describe('Swagger de GET /savings/recommendations (RF-46, 4.2.2)', () => {
     expect([...values].sort()).toEqual([...CODES].sort());
   });
 
+  it('CA-RF47-09 la descripción y el ejemplo de data incluyen systemKey en CATEGORY_SPIKE', () => {
+    expect(operation()?.description).toMatch(/CATEGORY_SPIKE[^\n]*systemKey/);
+    expect(recommendation()?.properties?.data?.example).toHaveProperty(
+      'systemKey',
+    );
+  });
+
   // Paquete 3.1.5 (amplía CA-RF46-61): el gasto por categoría incluye las compras con tarjeta.
   const plain = (text: string | undefined) =>
     (text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
