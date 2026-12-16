@@ -3,8 +3,10 @@ import { ApiBearerAuth, ApiNoContentResponse, ApiNotFoundResponse, ApiOkResponse
 import { CurrentUser } from '../auth/decorators.js';
 import { InvalidResponse, ListResponse, CommonResponses } from '../cards/api-responses.js';
 import { BudgetNotFoundErrorDto, ResourceNotFoundErrorDto } from '../common/dto/error-response.dto.js';
+import { BudgetSummaryService } from './budget-summary.service.js';
 import { BudgetsService } from './budgets.service.js';
 import { BudgetResponseDto } from './dto/budget-response.dto.js';
+import { BudgetSummaryResponseDto } from './dto/budget-summary-response.dto.js';
 import { BudgetIdParamDto, PeriodQueryDto } from './dto/params.dto.js';
 import { PutBudgetDto } from './dto/put-budget.dto.js';
 
@@ -12,7 +14,39 @@ import { PutBudgetDto } from './dto/put-budget.dto.js';
 @ApiBearerAuth()
 @Controller('budgets')
 export class BudgetsController {
-  constructor(@Inject(BudgetsService) private readonly budgets: BudgetsService) {}
+  constructor(
+    @Inject(BudgetsService) private readonly budgets: BudgetsService,
+    @Inject(BudgetSummaryService) private readonly summaries: BudgetSummaryService,
+  ) {}
+
+  @Get('summary')
+  @ApiOperation({
+    summary: 'Consultar el pendiente por pagar y el presupuesto frente a real de un mes',
+    description: `
+Devuelve lo que falta por pagar en un mes (RF-41) y la comparación por categoría entre lo presupuestado y lo real (RF-42, CU-24). **Requiere sesión:** header \`Authorization: Bearer <accessToken>\`. Se calcula al consultar: no guarda ni modifica nada, no lleva \`Idempotency-Key\` y no usa \`X-Time-Zone\`. \`period\` (\`YYYY-MM\`) es obligatorio. Los montos van en pesos, sin redondear.
+
+**Pendiente por pagar (\`pending\`)**
+- **Obligaciones:** suma \`budgetedAmount\` de las obligaciones fijas del mes sin pagar. Una pagada deja de sumar, sin importar el valor, el mes o la categoría del egreso que la pagó.
+- **Tarjetas:** por cada una, el estimado del mes (el \`total\` de su proyección: cuotas vigentes de compras y avances más los cargos fijos activos) menos los pagos de tarjeta del mes, nunca negativo. Pagar de más una tarjeta no resta a otra. Si falta menos de medio peso, está pagada. Los cargos fijos no tienen historial: uno activo también cuenta en meses pasados.
+- No se arrastra lo de meses anteriores, ni se cuentan las deudas con personas. Un pago cuenta en el mes de su fecha: la cuota de diciembre pagada el 2 de enero deja diciembre pendiente y hace que enero muestre menos de lo que se debe.
+- Una obligación y un cargo fijo que sean el mismo gasto suman los dos hasta que la obligación se marque como pagada.
+
+**Presupuesto frente a real (\`categories\`)**
+- Salen las categorías con presupuesto, obligación o gasto en el mes, por nombre sin distinguir mayúsculas ni tildes; el gasto cuya categoría no se encuentra va en «Sin categoría», al final.
+- \`budgeted\`: el presupuesto de la categoría o, si no tiene, la suma de sus obligaciones del mes; no se suman entre sí. Sin ninguno, \`budgeted\` y \`difference\` van en \`null\`.
+- \`actual\`: el mismo de GET /reports/categories. Cuentan los egresos ordinarios y las compras con tarjeta (por su valor completo, en el mes de la compra); no cuentan los avances, los abonos a deudas, los pagos de tarjeta ni los cargos fijos. Una obligación pagada desde otro mes o categoría cuenta donde está el movimiento.
+- \`difference\` es \`actual − budgeted\` (positivo: se excedió).
+- \`percentage\` es \`actual / budgeted × 100\`, sin redondear y sin tope (puede pasar de 100); \`null\` sin presupuestado. \`totals\` no lo trae.
+- **Lo proyectado** (\`projected\`): con gasto, lo gastado más las obligaciones pendientes; sin gasto, el mayor entre el presupuesto y las pendientes.
+- \`totals\` suma \`budgeted\` (los \`null\` como 0), \`actual\` y \`projected\`.
+`.trim(),
+  })
+  @ApiOkResponse({ type: BudgetSummaryResponseDto, description: 'El pendiente por pagar y la comparación del mes.' })
+  @InvalidResponse('Falta `period`, no es `YYYY-MM` o se envió un parámetro desconocido. `message` es un arreglo.')
+  @CommonResponses()
+  summary(@CurrentUser() userId: string, @Query() { period }: PeriodQueryDto): Promise<BudgetSummaryResponseDto> {
+    return this.summaries.summarize(userId, period);
+  }
 
   @Put()
   @ApiOperation({
@@ -25,7 +59,7 @@ Define cuánto se piensa gastar en una categoría de egresos durante un mes (RF-
 - Body: \`categoryId\`, \`period\` y \`amount\`, los tres obligatorios; un campo desconocido (como \`userId\`) responde \`400\`.
 - \`period\` es \`YYYY-MM\` o una fecha real \`YYYY-MM-DD\` de la que solo se toma el mes; siempre se devuelve como \`YYYY-MM\`. \`amount\` está en pesos colombianos: mayor que cero, máximo 999.999.999.999 y con 2 decimales como mucho; se guarda sin redondear.
 - **Categoría:** debe ser general o del usuario (si no existe o es de otro usuario, \`404\` \`CATEGORY_NOT_FOUND\`) y de egresos (una de ingresos responde \`400\`).
-- Solo guarda el monto presupuestado: lo gastado, lo pendiente y la comparación con el real no están aquí. No hay copia de un mes a otro.
+- Solo guarda el monto presupuestado: lo gastado, lo pendiente y la comparación con el real se consultan en \`GET /budgets/summary\`. No hay copia de un mes a otro.
 - Al eliminar una categoría personalizada, sus presupuestos se eliminan (los de las demás categorías no cambian).
 `.trim(),
   })

@@ -47,6 +47,23 @@ interface Step {
   apply: () => void;
 }
 
+/** Cuántas unidades de decisión caben en un peso: el saldo se compara en millonésimas de peso (6.2.4, D1). */
+const UNITS_PER_PESO = 1e6;
+/** Medio peso: lo que la pantalla muestra como $0 al redondear al peso (6.2.1, D1), en esas unidades. */
+const BALANCE_TOLERANCE = 0.5 * UNITS_PER_PESO;
+/**
+ * Saldo en millonésimas de peso, solo para decidir: absorbe el ruido de la coma flotante (garantizado hasta mil millones
+ * de pesos). Lo que devuelve la API sigue sin redondear (RNF-11).
+ */
+const forDeciding = (balance: number) => Math.round(balance * UNITS_PER_PESO);
+/** Saldo que se da por pagado: menor que medio peso (un saldo de −0,5 a 0,5 sin incluir 0,5, tras un abono válido). */
+export const isPaidOff = (balance: number) => forDeciding(balance) < BALANCE_TOLERANCE;
+/**
+ * Abono que se pasa del saldo: lo deja por debajo de −0,5. El −0,5 exacto se acepta y salda (6.2.4, regla A): así una
+ * deuda con saldo `x,5` se cierra con pesos enteros.
+ */
+export const exceedsBalance = (balance: number) => forDeciding(balance) < -BALANCE_TOLERANCE;
+
 const dayOf = (date: Date) => date.toISOString().slice(0, 10);
 
 const sum = (entries: DebtEntry[]) => entries.reduce((total, { amount }) => total + amount, 0);
