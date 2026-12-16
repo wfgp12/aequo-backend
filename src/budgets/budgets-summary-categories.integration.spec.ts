@@ -196,6 +196,17 @@ describe('Presupuesto frente a real: GET /budgets/summary (integración)', () =>
     ]);
   });
 
+  it('CA-RF42-08 «Sin categoría» queda al final aunque sea el mayor gasto y haya nombres posteriores', async () => {
+    const transport = await e.seedCategory('Transporte', 'EXPENSE', USER_ID);
+    await expense(e, e.newId(), 9000, '2026-12-05');
+    await expense(e, transport._id, 100, '2026-12-05');
+    await expense(e, e.food._id, 50, '2026-12-05');
+
+    const body = await summaryOf(e);
+
+    expect(body.categories.map(({ name }: Doc) => name)).toEqual(['Alimentación', 'Transporte', 'Sin categoría']);
+  });
+
   it('CA-RF42-09 refleja al instante la edición y la eliminación de un egreso', async () => {
     const { foodExpenses } = await seedBaseData(e);
     const [first, second] = foodExpenses;
