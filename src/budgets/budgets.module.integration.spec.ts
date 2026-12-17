@@ -19,7 +19,7 @@ describe('BudgetsModule', () => {
       ],
     });
     // Los modelos de los que dependen sus servicios (7.1.2); reemplazar uno que no se registra no hace nada.
-    for (const name of ['Card', 'Category', 'CreditPurchase', 'IdempotencyKey', 'RecurringCharge', 'Transaction']) {
+    for (const name of ['Card', 'Category', 'CreditPurchase', 'IdempotencyKey', 'RecurringCharge', 'RecurringIncome', 'Transaction']) {
       builder.overrideProvider(getModelToken(name)).useValue({});
     }
     const testingModule = await builder

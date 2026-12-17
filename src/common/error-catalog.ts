@@ -23,6 +23,7 @@ export const ERROR_ACTIONS = {
   DEBT_PAYMENT_NOT_FOUND: REFRESH_THE_LIST,
   BUDGET_NOT_FOUND: REFRESH_THE_LIST,
   OBLIGATION_NOT_FOUND: REFRESH_THE_LIST,
+  RECURRING_INCOME_NOT_FOUND: REFRESH_THE_LIST,
   CATEGORY_IS_DEFAULT: 'Crea una categoría propia si necesitas otra',
   CATEGORY_ALREADY_EXISTS: 'Usa otro nombre o la categoría que ya existe',
   GOAL_ALREADY_EXISTS: 'Edita la meta de ese mes',

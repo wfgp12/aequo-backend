@@ -54,6 +54,17 @@ export class Transaction {
   @Prop({ type: ObjectId, ref: 'Debt', default: null })
   debtId: Types.ObjectId | null;
 
+  /**
+   * Ingreso recurrente que generó la transacción y el mes (`YYYY-MM`) que cubre (RF-44). Solo las generadas los llevan;
+   * el índice único de abajo es lo que impide que un ingreso genere un mismo mes dos veces, aunque lleguen peticiones
+   * simultáneas. No se muestran al cliente.
+   */
+  @Prop({ type: ObjectId, ref: 'RecurringIncome' })
+  recurringIncomeId?: Types.ObjectId;
+
+  @Prop({ type: String })
+  recurringMonth?: string;
+
   // Los agrega Mongoose por `timestamps: true`; no son @Prop.
   createdAt: Date;
   updatedAt: Date;
@@ -64,3 +75,9 @@ export const TransactionSchema = SchemaFactory.createForClass(Transaction);
 
 // Consulta principal: las transacciones de un usuario por periodo (listado, balance y reportes).
 TransactionSchema.index({ userId: 1, date: -1 });
+
+// Una transacción por ingreso recurrente y mes. Parcial: las demás transacciones no llevan `recurringIncomeId` y no entran.
+TransactionSchema.index(
+  { recurringIncomeId: 1, recurringMonth: 1 },
+  { unique: true, partialFilterExpression: { recurringIncomeId: { $type: 'objectId' } } },
+);
