@@ -11,6 +11,7 @@ import { Budget } from '../budgets/budget.schema.js';
 import { FixedObligation } from '../budgets/fixed-obligation.schema.js';
 import { CreditPurchase } from '../cards/credit-purchase.schema.js';
 import { withCode } from '../common/error-catalog.js';
+import { RecurringIncome } from '../incomes/recurring-income.schema.js';
 import type { TransactionType } from '../transactions/transaction.enums.js';
 import { Transaction } from '../transactions/transaction.schema.js';
 import { Category, type CategoryDocument } from './category.schema.js';
@@ -44,6 +45,7 @@ export class CategoriesService {
     @InjectModel(CreditPurchase.name) private readonly purchases: Model<CreditPurchase>,
     @InjectModel(Budget.name) private readonly budgets: Model<Budget>,
     @InjectModel(FixedObligation.name) private readonly obligations: Model<FixedObligation>,
+    @InjectModel(RecurringIncome.name) private readonly recurringIncomes: Model<RecurringIncome>,
   ) {}
 
   /** Las categorías que el usuario puede usar: las generales del sistema y las suyas. */
@@ -143,12 +145,16 @@ export class CategoriesService {
   }
 
   /**
-   * Mueve a la categoría de respaldo las transacciones, las compras con tarjeta y las obligaciones fijas de la categoría
-   * que se elimina, y elimina sus presupuestos: un monto por categoría no se puede juntar con otro (D11).
+   * Mueve a la categoría de respaldo los ingresos recurrentes, las transacciones, las compras con tarjeta y las
+   * obligaciones fijas de la categoría que se elimina, y elimina sus presupuestos: un monto por categoría no se puede
+   * juntar con otro (D11). Los ingresos recurrentes van ANTES que las transacciones: una generación que corre a la vez
+   * relee su ingreso después de crear (`IncomesService.followCategory`) y, si ya lo ve movido, corrige lo que creó con
+   * la categoría vieja; si no lo ve movido, sus transacciones quedan dentro de este mismo movimiento.
    */
   private async reassignToFallback(userId: string, category: CategoryDocument): Promise<void> {
     const fallback = await this.findFallback(category.type);
     const filter = { userId: new Types.ObjectId(userId), categoryId: category._id };
+    await this.recurringIncomes.updateMany(filter, { categoryId: fallback._id });
     await this.transactions.updateMany(filter, { categoryId: fallback._id });
     await this.purchases.updateMany(filter, { categoryId: fallback._id });
     await this.obligations.updateMany(filter, { categoryId: fallback._id });

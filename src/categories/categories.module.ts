@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { Budget, BudgetSchema } from '../budgets/budget.schema.js';
 import { FixedObligation, FixedObligationSchema } from '../budgets/fixed-obligation.schema.js';
 import { CreditPurchase, CreditPurchaseSchema } from '../cards/credit-purchase.schema.js';
+import { RecurringIncome, RecurringIncomeSchema } from '../incomes/recurring-income.schema.js';
 import { IdempotencyModule } from '../idempotency/idempotency.module.js';
 import { Transaction, TransactionSchema } from '../transactions/transaction.schema.js';
 import { CategoriesController } from './categories.controller.js';
@@ -14,7 +15,8 @@ import { CategorySeeder } from './category-seeder.service.js';
 // Se registra también el de Transaction (el mismo esquema) para contar y reasignar movimientos sin que
 // CategoriesModule dependa de TransactionsModule, que a su vez depende de este; y el de CreditPurchase, para
 // reasignar también las compras con tarjeta (RF-12); y los de Budget y FixedObligation, para eliminar los presupuestos de
-// la categoría y pasar sus obligaciones a la de respaldo (D11).
+// la categoría y pasar sus obligaciones a la de respaldo (D11); y el de RecurringIncome, para pasar también sus ingresos
+// recurrentes (D51).
 @Module({
   imports: [
     IdempotencyModule,
@@ -24,6 +26,7 @@ import { CategorySeeder } from './category-seeder.service.js';
       { name: CreditPurchase.name, schema: CreditPurchaseSchema },
       { name: Budget.name, schema: BudgetSchema },
       { name: FixedObligation.name, schema: FixedObligationSchema },
+      { name: RecurringIncome.name, schema: RecurringIncomeSchema },
     ]),
   ],
   controllers: [CategoriesController],

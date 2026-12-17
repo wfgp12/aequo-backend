@@ -237,3 +237,26 @@ export class ObligationConflictErrorDto extends errorBase(409, 'OBLIGATION_ALREA
   })
   message: string;
 }
+
+export class RecurringIncomeNotFoundErrorDto extends errorBase(404, 'RECURRING_INCOME_NOT_FOUND') {
+  @ApiProperty({
+    type: String,
+    example: 'Ingreso recurrente no encontrado',
+    description:
+      'El ingreso recurrente no existe o es de otro usuario: no se distingue a propósito, para no revelar qué ids existen. Si lo que no existe es la categoría enviada, el código es `CATEGORY_NOT_FOUND`.',
+  })
+  message: string;
+}
+
+/** El 404 de las rutas que, además del ingreso recurrente, validan una categoría enviada: el `code` dice cuál de las dos no existe. */
+export class RecurringIncomeOrCategoryNotFoundErrorDto extends RecurringIncomeNotFoundErrorDto {
+  @ApiProperty({
+    type: String,
+    enum: ['RECURRING_INCOME_NOT_FOUND', 'CATEGORY_NOT_FOUND'],
+    example: 'RECURRING_INCOME_NOT_FOUND',
+    description:
+      'Qué no se encontró: `RECURRING_INCOME_NOT_FOUND` si el ingreso recurrente no existe o es de otro usuario, `CATEGORY_NOT_FOUND` si la categoría enviada no existe o es de otro usuario. El cliente decide por este campo.',
+  })
+  // Con valor inicial porque redeclara la propiedad de la clase base (solo cambia su documentación).
+  override code = 'RECURRING_INCOME_NOT_FOUND';
+}

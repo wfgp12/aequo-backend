@@ -15,6 +15,7 @@ import { UsersModule } from './users/users.module.js';
 import { DevSessionModule, isDevSessionEnabled } from './auth/dev-session.module.js';
 import { ErrorsModule } from './common/errors.module.js';
 import { BudgetsModule } from './budgets/budgets.module.js';
+import { IncomesModule } from './incomes/incomes.module.js';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { BudgetsModule } from './budgets/budgets.module.js';
     CardsModule,
     DebtsModule,
     BudgetsModule,
+    IncomesModule,
     ConditionalModule.registerWhen(DevSessionModule, isDevSessionEnabled),
   ],
   controllers: [AppController],
