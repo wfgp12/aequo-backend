@@ -66,6 +66,10 @@ function matches(record: Doc, filter: Doc = {}, fold = false): boolean {
     if (field === '$and') return (expected as Doc[]).every((sub) => matches(record, sub, fold));
     if (field === '$or') return (expected as Doc[]).some((sub) => matches(record, sub, fold));
     const actual = record[field];
+    // MongoDB compara un arreglo elemento por elemento; este arnés no: un resultado falso sería peor que fallar.
+    if (Array.isArray(expected) || Array.isArray(actual)) {
+      throw new Error(`El arnés de pruebas no soporta filtros con arreglos (campo ${field})`);
+    }
     if (isOperator(expected)) {
       return Object.entries(expected).every(([operator, value]) => apply(operator, actual, value, fold));
     }
@@ -281,6 +285,12 @@ export class InMemoryCollection {
   }
 
   private applyUpdate(record: Doc, update: Doc): void {
+    // Solo `$set` (y `$setOnInsert` en un `upsert`): ignorar en silencio otro operador dejaría pasar una prueba por error.
+    for (const operator of Object.keys(update)) {
+      if (operator.startsWith('$') && operator !== '$set' && operator !== '$setOnInsert') {
+        throw new Error(`El arnés de pruebas no soporta el operador de actualización ${operator}`);
+      }
+    }
     const changes: Doc =
       update.$set ?? Object.fromEntries(Object.entries(update).filter(([key]) => !key.startsWith('$')));
     const updated = {
