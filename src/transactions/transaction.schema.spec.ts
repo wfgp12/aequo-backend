@@ -32,6 +32,8 @@ describe('Esquema de Transacción', () => {
       'description',
       'flowType',
       'paymentMethod',
+      'recurringIncomeId',
+      'recurringMonth',
       'type',
       'userId',
     ]);
@@ -125,6 +127,36 @@ describe('Esquema de Transacción', () => {
 
     it.each(['userId', 'categoryId', 'cardId', 'debtId'])('%s solo acepta un ObjectId', (field) => {
       expect(fieldsWithErrors(validData({ [field]: 'no-es-un-id' }))).toEqual([field]);
+    });
+  });
+
+  describe('mes generado por un ingreso recurrente (RF-44)', () => {
+    it('recurringIncomeId y recurringMonth son opcionales: una transacción normal no los necesita', () => {
+      const transaction = new TransactionModel(validData());
+
+      expect(transaction.validateSync()).toBeUndefined();
+      expect(transaction.get('recurringIncomeId')).toBeFalsy();
+      expect(transaction.get('recurringMonth')).toBeFalsy();
+    });
+
+    it('acepta el ingreso recurrente (ObjectId) y el mes (YYYY-MM) que la generaron', () => {
+      expect(fieldsWithErrors(validData({ recurringIncomeId: newId(), recurringMonth: '2026-12' }))).toEqual([]);
+    });
+
+    it('recurringIncomeId solo acepta un ObjectId', () => {
+      expect(fieldsWithErrors(validData({ recurringIncomeId: 'no-es-un-id', recurringMonth: '2026-12' }))).toEqual([
+        'recurringIncomeId',
+      ]);
+    });
+
+    it('tiene un índice único y parcial por ingreso recurrente y mes, solo para los documentos que tienen recurringIncomeId', () => {
+      const index = TransactionSchema.indexes().find(
+        ([fields]) => JSON.stringify(fields) === JSON.stringify({ recurringIncomeId: 1, recurringMonth: 1 }),
+      );
+
+      expect(index, 'falta el índice {recurringIncomeId, recurringMonth}').toBeDefined();
+      expect(index![1].unique).toBe(true);
+      expect(Object.keys(index![1].partialFilterExpression ?? {})).toEqual(['recurringIncomeId']);
     });
   });
 

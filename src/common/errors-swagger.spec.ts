@@ -143,10 +143,13 @@ describe('Swagger de las respuestas de error', () => {
       'GET /reports/period',
       'GET /savings/progress',
       'GET /savings/recommendations',
+      'PATCH /recurring-incomes/{id}',
       'POST /cards/{cardId}/cash-advances',
       'POST /cards/{cardId}/payments',
       'POST /cards/{cardId}/purchases',
       'POST /debts/{debtId}/payments',
+      'POST /recurring-incomes',
+      'POST /recurring-incomes/generation',
     ]);
 
     const conventions = (document.info.description ?? '').split('## Convenciones')[1] ?? '';
