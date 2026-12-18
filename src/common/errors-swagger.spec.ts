@@ -140,6 +140,7 @@ describe('Swagger de las respuestas de error', () => {
       'GET /cards/{cardId}/projection',
       'GET /contributions/summary',
       'GET /debts',
+      'GET /indicators',
       'GET /reports/categories',
       'GET /reports/period',
       'GET /savings/progress',

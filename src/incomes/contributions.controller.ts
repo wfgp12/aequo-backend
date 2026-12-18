@@ -69,13 +69,13 @@ Crea o reemplaza la configuración de aportes del usuario (RF-45, CU-26). **Requ
   @ApiOperation({
     summary: 'Consultar los aportes y el ingreso propio neto de un mes',
     description: `
-Calcula los aportes de seguridad social de un mes y el ingreso propio neto (RF-45, CU-26). **Requiere sesión:** header \`Authorization: Bearer <accessToken>\`. Es el único endpoint que descuenta los aportes del ingreso propio: los reportes, el balance, el ahorro, las recomendaciones y el presupuesto siguen con el ingreso bruto.
+Calcula los aportes de seguridad social de un mes y el ingreso propio neto (RF-45, CU-26). **Requiere sesión:** header \`Authorization: Bearer <accessToken>\`. Los aportes se descuentan del ingreso propio aquí y en \`GET /indicators\`: los reportes, el balance, el ahorro, las recomendaciones y el presupuesto siguen con el ingreso bruto.
 
 **Qué mes consulta**
 - \`month=YYYY-MM\`: ese mes. Sin \`month\`, el mes actual según el header opcional \`X-Time-Zone\` (nombre IANA, por ejemplo \`America/Bogota\`); sin el header, en UTC. Un \`month\` inválido, un nombre de zona inválido o un parámetro desconocido responde \`400\`. \`period\` siempre se devuelve como \`YYYY-MM\`.
 
 **Cómo se calcula (al consultar; no se guarda ni se escribe nada)**
-- El resumen se calcula al consultar, con la configuración y el ingreso propio de ese momento: no se guarda ni se escribe nada, y solo aquí se descuentan los aportes (el ingreso propio neto).
+- El resumen se calcula al consultar, con la configuración y el ingreso propio de ese momento: no se guarda ni se escribe nada, y el ingreso propio neto es el que consumen también los indicadores.
 - \`ownIncome\`: el ingreso propio del mes, igual al \`income\` de \`GET /reports/period?month=\` (ingresos ordinarios, sin el dinero recibido, sin importar la categoría ni si se generaron desde un ingreso recurrente).
 - Cada concepto es la **base** de cotización por su **porcentaje** dividido entre 100: \`health\` (salud), \`pension\` (pensión) y \`arl\`. \`total\` es la suma exacta de los tres. La base no depende del ingreso registrado.
 - \`deducted\` es lo que realmente se descuenta: el menor entre \`total\` e \`ownIncome\`, así que nunca supera el ingreso propio. \`netOwnIncome\` = \`ownIncome − deducted\` (el ingreso propio neto) y nunca es negativo.
