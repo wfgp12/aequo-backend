@@ -50,7 +50,7 @@ export const PercentagesSum = () =>
     validator: {
       validate: (_value: unknown, { object }: ValidationArguments) => {
         const values = PERCENTAGES.map((name) => (object as Record<string, unknown>)[name]);
-        if (!values.every((value) => typeof value === 'number' && Number.isFinite(value))) return true;
+        if (!values.every((value) => Number.isFinite(value))) return true;
         const thousandths = values.reduce<number>((sum, value) => sum + Math.round((value as number) * 1000), 0);
         return thousandths <= 100_000;
       },
