@@ -28,5 +28,7 @@ import { RecurringIncomesController } from './recurring-incomes.controller.js';
   ],
   controllers: [RecurringIncomesController, ContributionsController],
   providers: [IncomesService, ContributionsService],
+  // Los indicadores (RF-43) leen la configuración de aportes.
+  exports: [ContributionsService],
 })
 export class IncomesModule {}
