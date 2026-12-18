@@ -1,6 +1,6 @@
 # Acceptance criteria — 7. Recurring incomes
 
-Status: 7.2.1 Approved (2026-12-16)
+Status: 7.2.1 Approved (2026-12-16) · 7.2.4 additions approved (2026-12-18)
 
 ## Package 7.2.1 — Recurring incomes, backend (RF-44)
 
@@ -393,3 +393,27 @@ The developer approved option (a), the recommended one, in D40 to D55; the crite
 
 - **When** the five routes are consulted in Swagger
 - **Then** they have tag, summary, detailed description (that the client calls the generation on opening and before editing, deactivating or deleting, and warns when registering with today as effective day; first month, short months, months without opening, that deleting a generated transaction does not bring it back and what deactivating does), session, their headers, every field with description and example, and their success and error responses
+
+---
+
+## Package 7.2.4 — Tests of recurring incomes and contributions (additions)
+
+WBS criterion: «The tests cover the month change and the deactivation». The audit of 2026-12-18 found both already covered inside this module; the only gap was how it combines with the contributions of RF-45 (the other combinations are CA-RF45-31 to 35, in `07-contributions.md`). No production behavior changes: these criteria are regression tests.
+
+### Traceability — month change and deactivation (no new tests)
+
+| Part of the WBS criterion | Criteria | Tests |
+|---|---|---|
+| Month change: generation on the due day, months not yet due, months without opening the app, year change, short months and leap year, «today» by time zone, first month | CA-RF44-10, 11, 15, 16, 17, 18, 23, 24, 25, 27 | `incomes-generation.integration.spec.ts`, `incomes-lifecycle.integration.spec.ts`, `recurring-schedule.spec.ts` |
+| A month is generated once only (repeats, simultaneous calls, failures, edited or deleted transactions) | CA-RF44-13, 14, 20, 21, 22, 38 | `incomes-generation`, `incomes-concurrency.integration.spec.ts`, `incomes-watermark.integration.spec.ts` |
+| Deactivation: it stops, the others continue, pending months are discarded, reactivating does not fill inactive months, never moves the start month back, deactivating while generating | CA-RF44-28, 29, 30, 31, 32, 38 | `incomes-lifecycle`, `incomes-watermark`, `incomes-concurrency` |
+
+### CA-RF44-40 — The generation does not know about the contributions
+
+- **Given** the base data (recurring income «Salario» 3500000 on day 15, created on `2026-12-10`) and the contributions configuration of the worked example (2000000; 4; 4; 0.522) saved and active **before** the first generation
+- **When** December is generated on `2026-12-15` and January on `2027-01-15`, and then the configuration is deactivated, changed (health 5) and activated again
+- **Then** both generated transactions have `amount` 3500000 (the gross amount, not 3329560), and the `income` and `balance` of `GET /reports/period` for `2026-12` and for `2027-01` are 3500000
+- **And** the generation does not write in `contributionsettings` (its `updatedAt` is intact), and none of the `PUT`s of the configuration creates, edits or deletes a transaction or changes a recurring income (the stored transactions and recurring incomes are identical before and after the `PUT`s)
+
+> Depends on D59 (the contributions are calculated on reading and deducted only in the summary).
+

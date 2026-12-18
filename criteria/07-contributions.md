@@ -1,6 +1,6 @@
 # Acceptance criteria — 7. Contributions (social security)
 
-Status: 7.2.2 Approved (2026-12-17)
+Status: 7.2.2 Approved (2026-12-17) · 7.2.4 additions approved (2026-12-18)
 
 ## Package 7.2.2 — Contributions settings and calculation, backend (RF-45)
 
@@ -339,3 +339,68 @@ Unless a criterion says otherwise: user with the general category «Salario», n
 - **And** the `updatedAt` property of `ContributionSettings` is documented as `nullable` with an example
 
 > Depends on D59 and D64.
+
+---
+
+## Package 7.2.4 — Tests of recurring incomes and contributions (additions)
+
+WBS criterion: «The tests cover the month change and the deactivation». The audit of 2026-12-18 found both covered inside each module; the criteria below cover how the two modules combine (the matching one on the recurring-income side is CA-RF44-40, in `07-recurring-incomes.md`). The base data is that of the worked example: category «Salario», recurring income «Salario» of 3500000 on day 15 and the configuration of 2000000 with 4, 4 and 0.522 (a month with that income gives 80000, 80000, 10440, `total` 170440 and `netOwnIncome` 3329560). «Owed month» means a month with no own income yet: `ownIncome` 0, the concepts 80000, 80000 and 10440, `total` 170440, `deducted` 0 and `netOwnIncome` 0.
+
+### Traceability — contributions inactive and month change (no new tests)
+
+| Part of the WBS criterion | Criteria | Tests |
+|---|---|---|
+| Contributions inactive: never configured, inactive with values saved, deactivating returns every month to 0, reactivating, nothing else changes, pure function | CA-RF45-01, 04, 11, 13, 20, 23, 25, 26 | `contributions-settings.integration.spec.ts`, `contributions-summary.integration.spec.ts`, `contributions-existing-endpoints.integration.spec.ts`, `contributions.spec.ts` |
+| Month change in the summary: default month by zone, month boundaries, leap day, month with no income, future months, retroactive configuration | CA-RF45-17, 20, 21, 23 | `contributions-summary.integration.spec.ts` (the year change of the default month is shared with `GET /reports/period`, CA-RF13-07) |
+| Both modules together, one month | CA-RF45-18 | `contributions-summary.integration.spec.ts` |
+
+### CA-RF45-31 — Month change with generated income and a configuration that arrives later
+
+- **Given** the recurring income created on `2026-12-10`, December generated on `2026-12-15` and no configuration
+- **When** the configuration is saved on `2027-01-10`, and the user generates on `2027-01-15`, again on `2027-01-20`, and on `2027-02-15`
+- **Then** the summary of `2026-12` shows 3500000 with 0 contributions before the save and, after it, 170440 deducted (retroactive, D64)
+- **And** after the save and before its generation, the summary of `2027-01` is an owed month; after the generation of `2027-01-15` it shows 3500000, 170440 deducted and a net of 3329560; the generation of `2027-01-20` creates nothing and changes no summary
+- **And** on `2027-02-10` the summary of `2027-02` is an owed month and, after the generation of `2027-02-15`, it shows the full figures: a month never carries the previous month's amount
+
+> Depends on D62 and D64.
+
+### CA-RF45-32 — Deactivating and reactivating the recurring income, seen in the summary
+
+- **Given** December generated on `2026-12-15` and the configuration saved
+- **When** the recurring income is deactivated on `2026-12-20`, the user generates on `2027-01-15` and on `2027-02-15`, reactivates it on `2027-03-10` and generates on `2027-03-15`
+- **Then** December keeps its figures (3500000, 170440, 3329560); `2027-01` and `2027-02` are owed months (never filled in); `2027-03` shows the full figures
+- **And** if the configuration is then deactivated, `2027-03` has `deducted` 0 and `netOwnIncome` 3500000
+- **And** the two switches are independent: a `PATCH` of the recurring income does not change the `updatedAt` of the configuration, and a `PUT` of the configuration does not change the `updatedAt` of the recurring income
+
+> Depends on D48 and D64.
+
+### CA-RF45-33 — A generated transaction that is edited or deleted updates the summary and is not regenerated
+
+- **Given** December generated on `2026-12-15` and the configuration saved
+- **When** the generated transaction's amount is edited to 2000000; then its type to `EXPENSE` (with an expense category)
+- **Then** the summary of `2026-12` shows, respectively, `ownIncome` 2000000, `deducted` 170440 and `netOwnIncome` 1829560; and `ownIncome` 0, `deducted` 0 and `netOwnIncome` 0
+- **And** if instead its date is moved to `2026-11-30`, the summary of `2026-11` shows 3500000 with 170440 deducted and `2026-12` is an owed month
+- **And** if instead it is deleted, generating again on `2026-12-15` creates nothing (D47) and `2026-12` stays an owed month, while the generation of `2027-01-15` creates January normally, with the full figures
+
+> Depends on D47 and D62.
+
+### CA-RF45-34 — Year change and time zone: the zone that generates is the zone that summarizes
+
+- **Given** a recurring income with `dayOfMonth` 1 created on `2026-11-20` (start month December), December generated on `2026-12-05`, and the configuration saved
+- **When** at the instant `2027-01-01T03:00:00Z` the user generates and queries the summary without `month`, first with `X-Time-Zone` `America/Bogota` (still December 31) and then without the header (UTC)
+- **Then** in Bogota the generation creates nothing and the summary has `period` `2026-12` with the full figures
+- **And** without the header the generation creates the transaction dated `2027-01-01` and the summary has `period` `2027-01` with the full figures
+- **And** a later summary in Bogota is still `2026-12`; two transactions exist in total (no month appears twice)
+
+> Depends on D44 and the zone rule of CA-RF45-21.
+
+### CA-RF45-35 — End-of-month dates and which month's summary counts them
+
+- **Given** the configuration saved and (a) a recurring income with `dayOfMonth` 31 created on `2026-12-10` and generated on `2027-03-01`, and (b) another with `dayOfMonth` 31 created on `2028-01-01` and generated on `2028-03-01` (leap year)
+- **When** the summaries of the months are queried
+- **Then** (a) the transaction dated `2026-12-31` counts in `2026-12` (not in January), the one dated `2027-01-31` in `2027-01` and the one dated `2027-02-28` in `2027-02`, each with the full figures; `2027-03` is an owed month because March 31 has not arrived
+- **And** (b) `2028-01-31` counts in `2028-01`, `2028-02-29` in `2028-02` (not in March) and `2028-03` is an owed month
+- **And** in every case `ownIncome` equals the `income` of `GET /reports/period` for that month
+
+> Depends on D44 and D62.
+
