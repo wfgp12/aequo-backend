@@ -44,6 +44,10 @@ export class InMemoryObligations extends InMemoryCollection {
 export const looseRecurringIncomes = () =>
   new InMemoryCollection(new mongoose.Schema({}, { strict: false }), 'RecurringIncomeLoose');
 
+/** `contributionsettings` sin esquema propio (paquete 7.2.2), por la misma razón que `looseRecurringIncomes`. */
+export const looseContributionSettings = () =>
+  new InMemoryCollection(new mongoose.Schema({}, { strict: false }), 'ContributionSettingsLoose');
+
 /**
  * `Test.createTestingModule` con los modelos `Budget`, `FixedObligation` y `RecurringIncome` reemplazados: lo necesita toda
  * aplicación de prueba que monte categorías, transacciones o tarjetas. Reemplazar un modelo que ningún módulo registra
@@ -54,6 +58,7 @@ export const testingModuleWithBudgetModels = (
   budgets = new InMemoryBudgets(),
   obligations = new InMemoryObligations(),
   recurringIncomes: InMemoryCollection = looseRecurringIncomes(),
+  contributionSettings: InMemoryCollection = looseContributionSettings(),
 ) =>
   Test.createTestingModule(metadata)
     .overrideProvider(getModelToken('Budget'))
@@ -61,4 +66,7 @@ export const testingModuleWithBudgetModels = (
     .overrideProvider(getModelToken('FixedObligation'))
     .useValue(obligations)
     .overrideProvider(getModelToken('RecurringIncome'))
-    .useValue(recurringIncomes);
+    .useValue(recurringIncomes)
+    // `IncomesModule` también registra la configuración de aportes (7.2.2): sin esta, ninguna aplicación que lo monte arranca.
+    .overrideProvider(getModelToken('ContributionSettings'))
+    .useValue(contributionSettings);

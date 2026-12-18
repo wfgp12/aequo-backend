@@ -41,6 +41,7 @@ describe('IncomesModule', () => {
       'Budget',
       'Card',
       'Category',
+      'ContributionSettings',
       'CreditPurchase',
       'FixedObligation',
       'IdempotencyKey',

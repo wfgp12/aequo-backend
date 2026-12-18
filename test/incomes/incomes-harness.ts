@@ -7,7 +7,9 @@ import request from 'supertest';
 import { AuthModule } from '../../src/auth/auth.module.js';
 import { FIREBASE_AUTH } from '../../src/auth/firebase-auth.provider.js';
 import { TokenService } from '../../src/auth/token.service.js';
+import { BudgetsModule } from '../../src/budgets/budgets.module.js';
 import { Card } from '../../src/cards/card.schema.js';
+import { CardsModule } from '../../src/cards/cards.module.js';
 import { RecurringCharge } from '../../src/cards/recurring-charge.schema.js';
 import { CategoriesModule } from '../../src/categories/categories.module.js';
 import { Category } from '../../src/categories/category.schema.js';
@@ -22,11 +24,16 @@ import { Transaction } from '../../src/transactions/transaction.schema.js';
 import { TransactionsModule } from '../../src/transactions/transactions.module.js';
 import { User } from '../../src/users/user.schema.js';
 import { UsersController } from '../../src/users/users.controller.js';
-import { InMemoryBudgets, InMemoryObligations, testingModuleWithBudgetModels } from '../budgets/budgets-collections.js';
+import {
+  InMemoryBudgets,
+  InMemoryObligations,
+  looseContributionSettings,
+  testingModuleWithBudgetModels,
+} from '../budgets/budgets-collections.js';
 import { InMemoryCards, InMemoryCharges } from '../cards/cards-collections.js';
 import { InMemoryPurchases, RealInMemoryCategories } from '../cards/purchases-collections.js';
 import { OTHER_USER_ID, TEST_JWT_SECRET, USER_ID } from '../common/helpers.js';
-import { type Doc, InMemoryIdempotencyKeys } from '../common/in-memory-collection.js';
+import { type Doc, type InMemoryCollection, InMemoryIdempotencyKeys } from '../common/in-memory-collection.js';
 import { launch, waitUntil } from '../debts/cross-requests.js';
 import { GoalsWithAggregation } from '../savings/progress-harness.js';
 import { IndexedTransactions, InMemoryRecurringIncomes } from './incomes-collections.js';
@@ -89,6 +96,9 @@ export interface IncomesEnvironment {
   recurringIncomes: InMemoryRecurringIncomes;
   categories: RealInMemoryCategories;
   idempotencyKeys: InMemoryIdempotencyKeys;
+  /** `contributionsettings` (7.2.2): la que da `options.contributionSettings` o, sin ella, una sin esquema. */
+  contributionSettings: InMemoryCollection;
+  budgets: InMemoryBudgets;
   /** Token del usuario A y del usuario B; se vuelven a emitir con `todayIs`. */
   token: string;
   otherToken: string;
@@ -137,8 +147,15 @@ const withoutTimestamps = (doc: Doc) => {
   return JSON.parse(JSON.stringify(rest));
 };
 
+export interface EnvironmentOptions {
+  /** Crea la colección `contributionsettings` de cada prueba (paquete 7.2.2). Sin ella, una sin esquema que nadie usa. */
+  contributionSettings?: () => InMemoryCollection;
+  /** Monta también `BudgetsModule` (y `CardsModule`, que necesita) para consultar `GET /budgets/summary`. */
+  withBudgets?: boolean;
+}
+
 /** Monta una aplicación nueva antes de cada prueba y la cierra después. Devuelve el entorno (se rellena en `beforeEach`). */
-export function useIncomesEnvironment(): IncomesEnvironment {
+export function useIncomesEnvironment({ contributionSettings, withBudgets = false }: EnvironmentOptions = {}): IncomesEnvironment {
   const e = {} as IncomesEnvironment;
   const { ObjectId } = mongoose.Types;
 
@@ -152,6 +169,8 @@ export function useIncomesEnvironment(): IncomesEnvironment {
     const cards = new InMemoryCards();
     const charges = new InMemoryCharges();
     const purchases = new InMemoryPurchases();
+    const settings = contributionSettings?.() ?? looseContributionSettings();
+    const budgets = new InMemoryBudgets();
 
     const seedCategory = (name: string, type: 'EXPENSE' | 'INCOME', userId: string | null, extra: Doc = {}) =>
       categories.create({
@@ -179,6 +198,7 @@ export function useIncomesEnvironment(): IncomesEnvironment {
       Transaction: transactions,
       Category: categories,
       RecurringIncome: recurringIncomes,
+      ContributionSettings: settings,
     };
     const users = {
       schema: new mongoose.Schema({ firebaseUid: String }),
@@ -199,14 +219,16 @@ export function useIncomesEnvironment(): IncomesEnvironment {
           ReportsModule,
           SavingsModule,
           IncomesModule,
+          ...(withBudgets ? [CardsModule, BudgetsModule] : []),
           // `ErrorsModule` publica `code` y `action`.
           ErrorsModule,
         ],
         controllers: [UsersController],
       },
-      new InMemoryBudgets(),
+      budgets,
       new InMemoryObligations(),
       recurringIncomes,
+      settings,
     )
       .overrideProvider(getModelToken(User.name))
       .useValue(users)
@@ -247,6 +269,8 @@ export function useIncomesEnvironment(): IncomesEnvironment {
       recurringIncomes,
       categories,
       idempotencyKeys,
+      contributionSettings: settings,
+      budgets,
       token: tokens.generate(USER_ID),
       otherToken: tokens.generate(OTHER_USER_ID),
       salary,

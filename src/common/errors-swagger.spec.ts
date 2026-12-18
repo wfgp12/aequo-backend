@@ -138,6 +138,7 @@ describe('Swagger de las respuestas de error', () => {
     expect(withTimeZone).toEqual([
       'DELETE /debts/{debtId}/payments/{paymentId}',
       'GET /cards/{cardId}/projection',
+      'GET /contributions/summary',
       'GET /debts',
       'GET /reports/categories',
       'GET /reports/period',
