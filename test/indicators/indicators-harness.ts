@@ -1,5 +1,3 @@
-import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
@@ -18,6 +16,7 @@ import { ErrorsModule } from '../../src/common/errors.module.js';
 import { createValidationPipe } from '../../src/common/validation-pipe.js';
 import { DebtsModule } from '../../src/debts/debts.module.js';
 import { IncomesModule } from '../../src/incomes/incomes.module.js';
+import { IndicatorsModule } from '../../src/indicators/indicators.module.js';
 import { IdempotencyKey } from '../../src/idempotency/idempotency-key.schema.js';
 import { ReportsModule } from '../../src/reports/reports.module.js';
 import { SavingGoal } from '../../src/savings/saving-goal.schema.js';
@@ -40,11 +39,8 @@ import { GoalsWithAggregation } from '../savings/progress-harness.js';
  * ValidationPipe estricto, el interceptor de idempotencia y el formato estándar de errores, con MongoDB reemplazado por
  * colecciones en memoria sobre los esquemas reales. Monta todo lo que las cifras de los indicadores consumen o que
  * sirve para armarlas por la API (transacciones, categorías, reportes, ahorro, ingresos y aportes, deudas, tarjetas y
- * presupuesto) y, si ya existe, `IndicatorsModule` (`src/indicators/indicators.module.ts`).
- *
- * El módulo se carga con un `import()` dinámico: mientras no exista, la aplicación arranca sin él y `GET /indicators`
- * responde 404, de modo que cada prueba falla por lo que falta (la ruta) y no por un error de importación del arnés.
- * Vive en test/ (no es producción).
+ * presupuesto) y `IndicatorsModule` (`src/indicators/indicators.module.ts`), con import estático para que Stryker vea la
+ * cobertura por prueba del código del módulo. Vive en test/ (no es producción).
  */
 
 export { OTHER_USER_ID, TEST_JWT_SECRET, USER_ID };
@@ -196,20 +192,6 @@ export interface IndicatorsEnvironment {
   counts(): { transactions: number; idempotencyKeys: number; contributionSettings: number; purchases: number; debts: number };
 }
 
-/**
- * Carga `IndicatorsModule` de `src/indicators/indicators.module.ts` si el archivo existe; si no, devuelve `undefined` (la
- * ruta responderá 404 y cada prueba fallará por eso). Si el archivo existe y falla al importarse, o no exporta
- * `IndicatorsModule`, el error se relanza: no se oculta un módulo roto como si faltara.
- */
-async function loadIndicatorsModule(): Promise<unknown | undefined> {
-  const file = fileURLToPath(new URL('../../src/indicators/indicators.module.ts', import.meta.url));
-  if (!existsSync(file)) return undefined;
-  const path = '../../src/indicators/indicators.module.js';
-  const loaded = (await import(/* @vite-ignore */ path)) as Record<string, unknown>;
-  if (!loaded.IndicatorsModule) throw new Error('src/indicators/indicators.module.ts debe exportar IndicatorsModule');
-  return loaded.IndicatorsModule;
-}
-
 /** Monta una aplicación nueva antes de cada prueba y la cierra después. Devuelve el entorno (se rellena en `beforeEach`). */
 export function useIndicatorsEnvironment(): IndicatorsEnvironment {
   const e = {} as IndicatorsEnvironment;
@@ -238,7 +220,6 @@ export function useIndicatorsEnvironment(): IndicatorsEnvironment {
     const salary = await seedCategory('Salario', 'INCOME', { systemKey: 'SALARY' });
     const otherIncome = await seedCategory('Otros ingresos', 'INCOME', { isFallback: true, systemKey: 'OTHER_INCOME' });
 
-    const indicatorsModule = await loadIndicatorsModule();
     const testingModule = await testingModuleWithBudgetModels(
       {
         imports: [
@@ -254,7 +235,7 @@ export function useIndicatorsEnvironment(): IndicatorsEnvironment {
           DebtsModule,
           // `ErrorsModule` publica `code` y `action`.
           ErrorsModule,
-          ...(indicatorsModule ? [indicatorsModule as never] : []),
+          IndicatorsModule,
         ],
       },
       budgets,
