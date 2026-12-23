@@ -20,6 +20,7 @@ import { Transaction } from '../../src/transactions/transaction.schema.js';
 import { TransactionsModule } from '../../src/transactions/transactions.module.js';
 import { BudgetsModule } from '../../src/budgets/budgets.module.js';
 import { DebtsModule } from '../../src/debts/debts.module.js';
+import { DebtSummaryModule } from '../../src/debt-summary/debt-summary.module.js';
 import { InMemoryDebts } from '../debts/debts-harness.js';
 import { ErrorsModule } from '../../src/common/errors.module.js';
 import { InMemoryBudgets, InMemoryObligations, testingModuleWithBudgetModels } from '../budgets/budgets-collections.js';
@@ -56,9 +57,6 @@ export { InMemoryIdempotencyKeys, OTHER_USER_ID, TEST_JWT_SECRET, USER_ID };
 export { messageStartsWithField, messageMentionsField } from '../common/helpers.js';
 
 const ObjectId = mongoose.Types.ObjectId;
-
-/** Ruta del módulo del resumen de deuda (D4 de `criteria/08-card-debt.md`), relativa a este archivo. */
-const DEBT_SUMMARY_MODULE_PATH = '../../src/debt-summary/debt-summary.module.js';
 
 export const MESSAGES = {
   cardNotFound: 'Tarjeta no encontrada',
@@ -440,11 +438,7 @@ export function usePurchasesEnvironment({
       },
     };
 
-    // `DebtSummaryModule` (D4 de 08-card-debt.md) todavía puede no existir: se carga en la ejecución, no al importar el
-    // archivo, para que cada prueba que lo necesita falle por separado y con su razón (no el archivo entero).
-    const summaryModule = withDebtSummary
-      ? [(await import(/* @vite-ignore */ DEBT_SUMMARY_MODULE_PATH)).DebtSummaryModule]
-      : [];
+    const summaryModule = withDebtSummary ? [DebtSummaryModule] : [];
 
     const testingModule = await testingModuleWithBudgetModels({
       imports: [

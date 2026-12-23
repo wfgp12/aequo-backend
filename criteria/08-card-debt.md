@@ -755,6 +755,8 @@ CA-RF48-76 and 77 are checked in two ways (review nit 15): (1) **automatic and s
 - **When** it is called with `today` `"2026-13-01"`, `"15-12-2026"`, `""`, `undefined`, and with a purchase of `installments` 0 or a charge with `value` `NaN`
 - **Then** it **throws** a `RangeError` whose message contains the field name (`today`, `installments` or `value`) and never returns `NaN`, `Infinity` or a number (review nit 14)
 
+> Added in reinforcement: a `today` whose four-digit year is below 100 (`"0099-12-15"`, `"0050-01-15"`) is also invalid and throws the same `RangeError` naming `today`, both in `calculateCardDebt` and in `calculateNextPayment` / `nextPaymentDate`. `Date.UTC` reads years 0 to 99 as 1900 to 1999, so without this check the date would be silently taken as another year.
+
 > Depends on D9.
 
 ---

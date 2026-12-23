@@ -1,11 +1,12 @@
 import { CHARGES, PURCHASES, asEntry } from '../../test/cards/projection-scenario.js';
 import { V } from '../../test/cards/card-debt-scenario.js';
+import { calculateCardDebt, calculateNextPayment, nextPaymentDate } from './card-debt.js';
 
 // Paquetes 105 y 107 (RF-48), D9: la deuda pendiente, el próximo pago y su calendario como funciones puras (sin Nest, ni
-// Mongoose, ni base de datos). Criterios CA-RF48-71 a 74 y 82 (`criteria/08-card-debt.md`). Las funciones se cargan en la
-// ejecución para que cada prueba falle por separado mientras `src/cards/card-debt.ts` no exista.
+// Mongoose, ni base de datos). Criterios CA-RF48-71 a 74 y 82 (`criteria/08-card-debt.md`). Import estático: con `import()`
+// dinámico Stryker no puede atribuir la cobertura de cada prueba al archivo.
 describe('Cálculo de la deuda pendiente y del próximo pago de una tarjeta (funciones puras)', () => {
-  const load = () => import('./card-debt.js');
+  const load = async () => ({ calculateCardDebt, calculateNextPayment, nextPaymentDate });
 
   type Entry = ReturnType<typeof asEntry>;
   type Payment = { amount: number; date: Date };
@@ -51,8 +52,6 @@ describe('Cálculo de la deuda pendiente y del próximo pago de una tarjeta (fun
 
   /** Lo que lanzó `action` (sincrónica o no), o `undefined` si no lanzó nada. */
   const errorOf = async (action: () => unknown): Promise<unknown> => {
-    // Si el módulo no existe, el fallo debe ser ese y no uno que lo disfrace de «no lanzó nada».
-    await load();
     try {
       await action();
     } catch (error) {
@@ -258,6 +257,20 @@ describe('Cálculo de la deuda pendiente y del próximo pago de una tarjeta (fun
       expect(error).toBeInstanceOf(RangeError);
       expect((error as Error).message).toContain('today');
     });
+
+    it.each(['0099-12-15', '0050-01-15'])(
+      'CA-RF48-82 con today %s (año menor a 100, que Date.UTC leería como 19xx) lanza un RangeError que nombra today',
+      async (today) => {
+        const debtError = await errorOf(() => debt({ today }));
+        const nextError = await errorOf(() => next(20, { today }));
+        const dateError = await errorOf(() => nextPaymentDate(20, today));
+
+        for (const error of [debtError, nextError, dateError]) {
+          expect(error).toBeInstanceOf(RangeError);
+          expect((error as Error).message).toContain('today');
+        }
+      },
+    );
 
     it('CA-RF48-82 con una compra de 0 cuotas lanza un RangeError que nombra installments', async () => {
       const error = await errorOf(() => debt({ purchases: [{ ...BASE_PURCHASES[0], installments: 0 }] }));
