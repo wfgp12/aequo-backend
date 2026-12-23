@@ -37,40 +37,57 @@ export class CardsController {
   constructor(@Inject(CardsService) private readonly cards: CardsService) {}
 
   @Get()
+  @ApiTimeZone()
   @ApiOperation({
-    summary: 'Listar las tarjetas de crédito',
+    summary: 'Listar las tarjetas de crédito con su deuda, cupo disponible y próximo pago',
     description: `
 Devuelve las tarjetas de crédito del usuario dueño de la sesión, ordenadas por nombre sin distinguir mayúsculas. **Requiere sesión:** header \`Authorization: Bearer <accessToken>\`. Solo se ven las tarjetas propias.
+
+**Qué trae cada tarjeta:** los datos guardados (\`name\`, \`effectiveAnnualRate\`, \`interestFreeSingleInstallment\`, \`creditLimit\`, \`cutoffDay\`, \`paymentDay\`) y tres cifras que se calculan al consultar y no se guardan (\`totalDebt\`, \`availableCredit\` y \`nextPayment\`). Todas las rutas que devuelven una tarjeta (\`POST /cards\`, \`GET /cards/:id\`, \`PATCH /cards/:id\` y esta) traen las mismas doce propiedades.
 
 **Reglas a tener en cuenta**
 - No hay paginación ni filtros: un usuario tiene unas pocas tarjetas. Cualquier parámetro de query responde \`400\`.
 - Sin tarjetas la respuesta es \`{ "items": [] }\`, no \`404\`.
-- Este endpoint solo devuelve lo guardado; no calcula cuotas, proyecciones ni totales del mes.
+- **Hoy y la zona horaria:** \`totalDebt\` y \`nextPayment\` dependen del día de hoy, que sale del header opcional \`X-Time-Zone\` (UTC sin él; una zona inválida o vacía responde \`400\`). No hay parámetro \`month\`: para otro mes se usa \`GET /cards/:cardId/projection\`.
+- **\`totalDebt\` (deuda pendiente):** \`O + max(0, I − max(0, P − F))\` con las cifras del mes de hoy, donde \`O\` es la suma de las cuotas con sus intereses de los meses posteriores, \`I\` las cuotas del mes, \`F\` los cargos fijos activos y \`P\` los pagos de la tarjeta fechados en el mes. Los cargos fijos no son deuda (una tarjeta con solo una suscripción debe 0). Los pagos del mes cubren primero los cargos fijos y luego las cuotas del mes, y un pago de más no baja las cuotas futuras. Las cuotas de meses anteriores no se cuentan: un pago atrasado de un mes anterior deja de verse al cambiar de mes.
+- **\`availableCredit\`:** \`creditLimit − totalDebt\`, puede ser negativo y es \`null\` si la tarjeta no tiene cupo. Es un estimado: NO es el cupo real del banco, porque \`totalDebt\` cuenta los intereses de las cuotas futuras.
+- **\`nextPayment\`:** \`null\` si la tarjeta no tiene \`paymentDay\`. Su \`date\` es la próxima fecha con ese día que sea hoy o posterior (en un mes más corto cae el último día del mes) y su \`amount\` es lo estimado del mes de esa fecha (cuotas más cargos fijos activos) menos los pagos de ese mes, con mínimo 0.
+- \`cutoffDay\` es solo informativo: no cambia en qué mes cae una compra ni las cuotas.
+- Los montos llegan sin redondear (RNF-11): el cliente redondea al mostrarlos. Las lecturas se hacen una sola vez para todas las tarjetas, así que el costo no crece con su número.
+- Es una lectura sin efectos: no guarda nada y no lleva \`Idempotency-Key\`.
 `.trim(),
   })
   @ListResponse(CardResponseDto, 'Objeto con la lista de tarjetas en `items`, ordenadas por nombre.')
-  @InvalidResponse('Se envió un parámetro de query: esta ruta no admite ninguno. `message` es un arreglo.')
+  @InvalidResponse(
+    'Se envió un parámetro de query (esta ruta no admite ninguno) o `X-Time-Zone` no es un nombre de zona IANA válido. `message` es un arreglo.',
+  )
   @CommonResponses()
   async list(
     @CurrentUser() userId: string,
     @Query() _query: ListCardsQueryDto,
+    @TimeZone() zone: string,
   ): Promise<{ items: CardResponseDto[] }> {
-    return { items: await this.cards.list(userId) };
+    return { items: await this.cards.list(userId, zone) };
   }
 
   @Get(':id')
+  @ApiTimeZone()
   @ApiOperation({
     summary: 'Consultar una tarjeta de crédito',
     description: `
-Devuelve una tarjeta propia por su id. **Requiere sesión:** header \`Authorization: Bearer <accessToken>\`. Si el id no existe o es de otro usuario responde \`404\` con el mismo mensaje, para no revelar qué ids existen.
+Devuelve una tarjeta propia por su id, con las mismas doce propiedades y los mismos cálculos que cada elemento de \`GET /cards\` (deuda pendiente, cupo disponible y próximo pago, que dependen de hoy según \`X-Time-Zone\`; las reglas están en la descripción de esa ruta). Para una sola tarjeta se leen solo sus compras, cargos y pagos. **Requiere sesión:** header \`Authorization: Bearer <accessToken>\`. Si el id no existe o es de otro usuario responde \`404\` con el mismo mensaje, para no revelar qué ids existen.
 `.trim(),
   })
-  @ApiOkResponse({ type: CardResponseDto, description: 'La tarjeta pedida.' })
-  @InvalidResponse('El id no es un id válido. `message` es un arreglo.')
+  @ApiOkResponse({ type: CardResponseDto, description: 'La tarjeta pedida, con sus cifras calculadas.' })
+  @InvalidResponse('El id no es un id válido o `X-Time-Zone` no es una zona IANA válida. `message` es un arreglo.')
   @CommonResponses()
   @ApiNotFoundResponse(NOT_FOUND)
-  get(@CurrentUser() userId: string, @Param() { id }: IdCardParamDto): Promise<CardResponseDto> {
-    return this.cards.get(userId, id);
+  get(
+    @CurrentUser() userId: string,
+    @Param() { id }: IdCardParamDto,
+    @TimeZone() zone: string,
+  ): Promise<CardResponseDto> {
+    return this.cards.get(userId, id, zone);
   }
 
   @Get(':cardId/projection')
@@ -118,6 +135,7 @@ Calcula lo que el usuario debe pagar por una tarjeta propia (RF-30, RF-31, CU-17
 
   @Post()
   @Idempotent()
+  @ApiTimeZone()
   @ApiOperation({
     summary: 'Registrar una tarjeta de crédito',
     description: `
@@ -127,37 +145,52 @@ Crea una tarjeta de crédito para el usuario dueño de la sesión. **Requiere se
 - La tarjeta queda a nombre del usuario del JWT. El body no lleva ningún id de usuario y debe contener solo los campos documentados; uno de más responde \`400\`.
 - \`effectiveAnnualRate\` es la tasa efectiva anual como **fracción** de 0 a 1: 29,21 % se envía como \`0.2921\`; \`29.21\` responde \`400\`. 0 es válido (sin interés). Se guarda sin redondear. Es la tasa vigente: cada compra copiará la suya al registrarse.
 - \`interestFreeSingleInstallment\` es opcional (vale \`false\`): si es \`true\`, una compra a una sola cuota no paga interés.
+- **Datos opcionales de la tarjeta:** \`creditLimit\` (cupo en pesos, de 0 a 999.999.999.999 y máximo 2 decimales; el 0 es un cupo válido), \`cutoffDay\` (día de corte, entero de 1 a 31, solo informativo) y \`paymentDay\` (día de pago, entero de 1 a 31). Sin ellos la tarjeta funciona igual y esos datos valen \`null\`; enviarlos como \`null\` es lo mismo que no enviarlos. Un valor fuera de rango, no entero o que no sea número responde \`400\`. No se validan entre sí.
+- **Lo calculado no se envía:** \`totalDebt\`, \`availableCredit\` y \`nextPayment\` salen en la respuesta (una tarjeta nueva debe 0) y enviarlos en el body responde \`400\`. El header opcional \`X-Time-Zone\` decide qué día es hoy para esas cifras; una zona inválida responde \`400\`.
 - **Nombre único por usuario**, sin distinguir mayúsculas ni espacios de los extremos: "Visa", "visa" y " VISA " son la misma tarjeta y responden \`409\`, incluso con dos peticiones simultáneas. Las tildes cuentan como letras distintas. No hay tope de tarjetas por usuario.
 - **No se duplica por error:** envía un header \`Idempotency-Key\` (UUID) por acción del usuario; si la petición se repite con la misma clave se devuelve la misma respuesta de la primera vez con \`Idempotent-Replayed: true\`.
 `.trim(),
   })
-  @ApiCreatedResponse({ type: CardResponseDto, description: 'Tarjeta creada, tal como quedó guardada.' })
+  @ApiCreatedResponse({
+    type: CardResponseDto,
+    description: 'Tarjeta creada, tal como quedó guardada, con sus cifras calculadas.',
+  })
   @InvalidResponse(
-    'Falta un campo obligatorio, `name` está vacío o pasa de 50 caracteres, `effectiveAnnualRate` no es un número entre 0 y 1, `interestFreeSingleInstallment` no es lógico o se envió un campo desconocido. `message` es un arreglo con un texto por problema y no se guarda nada.',
+    'Falta un campo obligatorio, `name` está vacío o pasa de 50 caracteres, `effectiveAnnualRate` no es un número entre 0 y 1, `interestFreeSingleInstallment` no es lógico, `creditLimit` no es un número de 0 a 999.999.999.999 con máximo 2 decimales, `cutoffDay` o `paymentDay` no son un entero de 1 a 31, `X-Time-Zone` no es una zona IANA válida o se envió un campo desconocido (también `totalDebt`, `availableCredit` o `nextPayment`). `message` es un arreglo con un texto por problema y no se guarda nada.',
   )
   @CommonResponses()
   @ApiConflictResponse(DUPLICATE_NAME)
-  create(@CurrentUser() userId: string, @Body() dto: CreateCardDto): Promise<CardResponseDto> {
-    return this.cards.create(userId, dto);
+  create(
+    @CurrentUser() userId: string,
+    @Body() dto: CreateCardDto,
+    @TimeZone() zone: string,
+  ): Promise<CardResponseDto> {
+    return this.cards.create(userId, dto, zone);
   }
 
   @Patch(':id')
+  @ApiTimeZone()
   @ApiOperation({
-    summary: 'Editar una tarjeta de crédito (incluida su tasa)',
+    summary: 'Editar una tarjeta de crédito (incluida su tasa, cupo y días de corte y pago)',
     description: `
-Modifica una tarjeta propia: renombrarla, **actualizar su tasa efectiva anual (RF-25)** o cambiar \`interestFreeSingleInstallment\`. **Requiere sesión:** header \`Authorization: Bearer <accessToken>\`. No hay una ruta aparte para la tasa.
+Modifica una tarjeta propia: renombrarla, **actualizar su tasa efectiva anual (RF-25)**, cambiar \`interestFreeSingleInstallment\` o registrar su cupo y sus días de corte y de pago. **Requiere sesión:** header \`Authorization: Bearer <accessToken>\`. No hay una ruta aparte para la tasa.
 
 **Reglas a tener en cuenta**
-- Campos opcionales \`name\`, \`effectiveAnnualRate\` y \`interestFreeSingleInstallment\`, con las mismas reglas que al crear; **al menos uno**, ninguno puede ser \`null\` y uno desconocido (\`userId\`, \`id\`, fechas…) responde \`400\`. Solo cambia lo que se envía, y todo o nada.
+- Campos opcionales \`name\`, \`effectiveAnnualRate\`, \`interestFreeSingleInstallment\`, \`creditLimit\`, \`cutoffDay\` y \`paymentDay\`, con las mismas reglas que al crear; **al menos uno** y uno desconocido (\`userId\`, \`id\`, fechas, \`totalDebt\`, \`availableCredit\`, \`nextPayment\`…) responde \`400\`. Solo cambia lo que se envía, y todo o nada.
+- **\`null\` borra el dato:** solo en \`creditLimit\`, \`cutoffDay\` y \`paymentDay\`, enviar \`null\` quita el valor guardado (sin cupo \`availableCredit\` vuelve a ser \`null\`; sin día de pago, \`nextPayment\` también). En \`name\`, \`effectiveAnnualRate\` e \`interestFreeSingleInstallment\`, \`null\` responde \`400\`.
+- La respuesta trae las cifras recalculadas (\`totalDebt\`, \`availableCredit\`, \`nextPayment\`) al día de hoy según el header opcional \`X-Time-Zone\`; una zona inválida responde \`400\` y no cambia nada. \`cutoffDay\` es solo informativo: no cambia ninguna cuota.
 - **La nueva tasa aplica solo a compras posteriores:** cada compra copia la tasa que tenía la tarjeta al registrarse, así que cambiarla no recalcula las compras anteriores ni toca cargos, pagos ni otras tarjetas. Lo mismo vale para \`interestFreeSingleInstallment\`.
 - Renombrar a un nombre que ya usa otra tarjeta del usuario responde \`409\` y no cambia nada (ni la tasa que viniera junto). Cambiar solo las mayúsculas del propio nombre no es conflicto.
 - Si el id no existe o es de otro usuario responde \`404\` con el mismo mensaje.
 - Repetir la misma edición es inofensivo.
 `.trim(),
   })
-  @ApiOkResponse({ type: CardResponseDto, description: 'La tarjeta completa, ya actualizada.' })
+  @ApiOkResponse({
+    type: CardResponseDto,
+    description: 'La tarjeta completa, ya actualizada y con sus cifras calculadas.',
+  })
   @InvalidResponse(
-    'El id no es válido, no se envió ningún campo, algún campo es inválido o es null, `effectiveAnnualRate` no es una fracción entre 0 y 1 o se envió un campo desconocido. `message` es un arreglo y no se cambia nada.',
+    'El id no es válido, no se envió ningún campo, algún campo es inválido o es null (salvo `creditLimit`, `cutoffDay` y `paymentDay`), `effectiveAnnualRate` no es una fracción entre 0 y 1, `creditLimit` no es un número de 0 a 999.999.999.999 con máximo 2 decimales, `cutoffDay` o `paymentDay` no son un entero de 1 a 31, `X-Time-Zone` no es una zona IANA válida o se envió un campo desconocido. `message` es un arreglo y no se cambia nada.',
   )
   @CommonResponses()
   @ApiNotFoundResponse(NOT_FOUND)
@@ -166,8 +199,9 @@ Modifica una tarjeta propia: renombrarla, **actualizar su tasa efectiva anual (R
     @CurrentUser() userId: string,
     @Param() { id }: IdCardParamDto,
     @Body() dto: UpdateCardDto,
+    @TimeZone() zone: string,
   ): Promise<CardResponseDto> {
-    return this.cards.update(userId, id, dto);
+    return this.cards.update(userId, id, dto, zone);
   }
 
   @Delete(':id')

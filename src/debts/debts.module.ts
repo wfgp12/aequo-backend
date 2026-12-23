@@ -18,5 +18,6 @@ import { DebtsService } from './debts.service.js';
   ],
   controllers: [DebtsController],
   providers: [DebtsService],
+  exports: [DebtsService],
 })
 export class DebtsModule {}
