@@ -8,6 +8,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { buildMongoUri } from './database/mongodb-uri.js';
 import { CategoriesModule } from './categories/categories.module.js';
 import { DebtsModule } from './debts/debts.module.js';
+import { DebtSummaryModule } from './debt-summary/debt-summary.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { CardsModule } from './cards/cards.module.js';
 import { TransactionsModule } from './transactions/transactions.module.js';
@@ -40,6 +41,7 @@ import { IndicatorsModule } from './indicators/indicators.module.js';
     SavingsModule,
     CardsModule,
     DebtsModule,
+    DebtSummaryModule,
     BudgetsModule,
     IncomesModule,
     IndicatorsModule,

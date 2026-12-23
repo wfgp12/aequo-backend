@@ -44,6 +44,6 @@ export const ApiTimeZone = () =>
       required: false,
       example: 'America/Bogota',
       description:
-        'Zona horaria del cliente (nombre IANA). Solo decide qué día o mes es "hoy" cuando la petición no lo trae: el "mes actual" si no se envía `month` ni `from`/`to`, la `date` de una compra, avance o pago si no se envía, o hasta qué día corre el interés en `GET /debts`; en los demás casos no cambia nada. Sin el header se usa UTC. Un nombre inválido responde `400`, también si se envía `month`, un rango o `date`.',
+        'Zona horaria del cliente (nombre IANA). Solo decide qué día o mes es "hoy" cuando la petición no lo trae: el "mes actual" si no se envía `month` ni `from`/`to`, la `date` de una compra, avance o pago si no se envía, el mes de la deuda pendiente y la fecha del próximo pago de las tarjetas, o hasta qué día corre el interés en `GET /debts` y `GET /debt-summary`; en los demás casos no cambia nada. Sin el header se usa UTC. Un nombre inválido responde `400`, también si se envía `month`, un rango o `date`.',
     }),
   );

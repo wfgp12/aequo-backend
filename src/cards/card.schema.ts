@@ -1,7 +1,11 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { type HydratedDocument, Schema as MongooseSchema, type Types } from 'mongoose';
+import { MAX_AMOUNT } from '../transactions/dto/create-transaction.dto.js';
 
 const ObjectId = MongooseSchema.Types.ObjectId;
+
+/** Un día del mes es entero (el rango lo comprueban `min` y `max`); `null` es «sin registrar». */
+const isDay = (value: number | null) => value === null || Number.isInteger(value);
 
 /**
  * Entidad anémica: solo datos. La tarjeta guarda la tasa vigente; cada compra copia la que se le aplicó
@@ -23,6 +27,18 @@ export class Card {
   /** Si es true, una compra a una sola cuota no paga interés (cuota = valor). */
   @Prop({ type: Boolean, default: false })
   interestFreeSingleInstallment: boolean;
+
+  /** Cupo en pesos (0 es un cupo válido); `null` si no se registró. El setter guarda `-0` como `0`. */
+  @Prop({ type: Number, min: 0, max: MAX_AMOUNT, default: null, set: (value: number | null) => (value === 0 ? 0 : value) })
+  creditLimit: number | null;
+
+  /** Día de corte (1 a 31), solo informativo: no cambia el mes de una compra ni las cuotas. */
+  @Prop({ type: Number, min: 1, max: 31, validate: isDay, default: null })
+  cutoffDay: number | null;
+
+  /** Día de pago (1 a 31); en un mes más corto cae el último día del mes. */
+  @Prop({ type: Number, min: 1, max: 31, validate: isDay, default: null })
+  paymentDay: number | null;
 
   // Los agrega Mongoose por `timestamps: true`; no son @Prop.
   createdAt: Date;

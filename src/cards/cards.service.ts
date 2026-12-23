@@ -12,12 +12,13 @@ import type { CreateCardDto } from './dto/create-card.dto.js';
 import type { ListChargesQueryDto } from './dto/list-charges-query.dto.js';
 import type { ProjectionQueryDto } from './dto/projection-query.dto.js';
 import type { ProjectionResponseDto } from './dto/projection-response.dto.js';
-import type { CardResponseDto } from './dto/card-response.dto.js';
+import type { CardResponseDto, NextPaymentDto } from './dto/card-response.dto.js';
 import { RecurringCharge, type RecurringChargeDocument } from './recurring-charge.schema.js';
 import { CreditPurchase } from './credit-purchase.schema.js';
 import { calculateInstallmentDetails } from './installment-details.js';
-import { monthRange } from './dates.js';
+import { monthRange, toDate } from './dates.js';
 import { calculateProjection } from './card-projection.js';
+import { calculateCardDebt, calculateNextPayment } from './card-debt.js';
 import { Card, type CardDocument } from './card.schema.js';
 import { validateBody } from './validate-body.js';
 import { withCode } from '../common/error-catalog.js';
@@ -30,13 +31,29 @@ const MESSAGES = {
   withPurchases: 'No se puede eliminar una tarjeta que ya tiene compras registradas',
 };
 
-/** Lo que el cliente puede ver de una tarjeta: sin usuario, `_id` ni `__v`. */
-export function toCardResponse(card: CardDocument): CardResponseDto {
+/** Los datos que se pueden borrar con `null` al editar la tarjeta. */
+const CLEARABLE = ['creditLimit', 'cutoffDay', 'paymentDay'];
+
+/**
+ * Lo que el cliente puede ver de una tarjeta: sin usuario, `_id` ni `__v`, con las tres cifras calculadas. Un documento
+ * anterior a los datos nuevos no los tiene: se leen como `null`.
+ */
+export function toCardResponse(
+  card: CardDocument,
+  { totalDebt, nextPayment }: { totalDebt: number; nextPayment: NextPaymentDto | null },
+): CardResponseDto {
+  const creditLimit = card.creditLimit ?? null;
   return {
     id: card.id,
     name: card.name,
     effectiveAnnualRate: card.effectiveAnnualRate,
     interestFreeSingleInstallment: card.interestFreeSingleInstallment,
+    creditLimit,
+    cutoffDay: card.cutoffDay ?? null,
+    paymentDay: card.paymentDay ?? null,
+    totalDebt,
+    availableCredit: creditLimit === null ? null : creditLimit - totalDebt,
+    nextPayment,
     createdAt: card.createdAt.toISOString(),
     updatedAt: card.updatedAt.toISOString(),
   };
@@ -74,34 +91,41 @@ export class CardsService {
   // ------------------------------------------------------------------------------------------------ tarjetas
 
   /** Crea una tarjeta. El nombre es único por usuario sin distinguir mayúsculas: repetido (incluso simultáneo) es 409. */
-  async create(userId: string, dto: CreateCardDto): Promise<CardResponseDto> {
+  async create(userId: string, dto: CreateCardDto, zone: string): Promise<CardResponseDto> {
+    let card: CardDocument;
     try {
-      const card = await this.cards.create({ userId: new Types.ObjectId(userId), ...dto });
-      return toCardResponse(card);
+      card = await this.cards.create({ userId: new Types.ObjectId(userId), ...dto });
     } catch (error) {
       return asConflict(error);
     }
+    // ponytail: la tarjeta se guarda antes de calcular las cifras; si el cálculo lanza (p. ej. un RangeError por un cargo
+    // con valor no finito, que el esquema ya impide) el cliente recibe 500 con la tarjeta ya guardada. Mejora: calcular antes de guardar.
+    return (await this.present([card], zone))[0];
   }
 
   /** Las tarjetas del usuario por nombre, sin distinguir mayúsculas (la intercalación hace el orden en la base). */
-  async list(userId: string): Promise<CardResponseDto[]> {
-    const cards = await this.cards
+  listOwned(userId: string): Promise<CardDocument[]> {
+    return this.cards
       .find({ userId: new Types.ObjectId(userId) })
       .collation({ locale: 'es', strength: 2 })
       .sort({ name: 1 });
-    return cards.map(toCardResponse);
   }
 
-  async get(userId: string, id: string): Promise<CardResponseDto> {
-    return toCardResponse(await this.getOwned(userId, id));
+  /** Las tarjetas del usuario con su deuda, cupo disponible y próximo pago al día de hoy en la zona dada. */
+  async list(userId: string, zone: string): Promise<CardResponseDto[]> {
+    return this.present(await this.listOwned(userId), zone);
+  }
+
+  async get(userId: string, id: string, zone: string): Promise<CardResponseDto> {
+    return (await this.present([await this.getOwned(userId, id)], zone))[0];
   }
 
   /**
    * Edita una tarjeta propia; solo cambia lo que llega. Aquí se cambia también la tasa (RF-25): no toca nada más, las
    * compras ya registradas llevan copiada la suya. Un nombre repetido, también por carrera, es 409 y no cambia nada.
    */
-  async update(userId: string, id: string, dto: UpdateCardDto): Promise<CardResponseDto> {
-    const changes = validateBody(dto);
+  async update(userId: string, id: string, dto: UpdateCardDto, zone: string): Promise<CardResponseDto> {
+    const changes = validateBody(dto, CLEARABLE);
     const card = await this.getOwned(userId, id);
     Object.assign(card, changes);
     try {
@@ -109,7 +133,36 @@ export class CardsService {
     } catch (error) {
       return asConflict(error);
     }
-    return toCardResponse(card);
+    // ponytail: la tarjeta se guarda antes de calcular las cifras; si el cálculo lanza (p. ej. un RangeError por un cargo
+    // con valor no finito, que el esquema ya impide) el cliente recibe 500 con la tarjeta ya guardada. Mejora: calcular antes de guardar.
+    return (await this.present([card], zone))[0];
+  }
+
+  /**
+   * La respuesta de cada tarjeta con sus cifras calculadas. Las compras, los cargos y los pagos de todas ellas se leen
+   * una sola vez (no una proyección por tarjeta); de los pagos solo importan los del mes de hoy en adelante.
+   */
+  private async present(cards: CardDocument[], zone: string): Promise<CardResponseDto[]> {
+    if (cards.length === 0) return [];
+    const today = dayInZone(new Date(), zone);
+    const ofCards = { userId: cards[0].userId, cardId: { $in: cards.map((card) => card._id) } };
+    const [purchases, charges, payments] = await Promise.all([
+      this.purchases.find(ofCards),
+      this.charges.find(ofCards),
+      this.transactions.find({
+        ...ofCards,
+        flowType: FlowType.CARD_PAYMENT,
+        date: { $gte: toDate(`${today.slice(0, 7)}-01`) },
+      }),
+    ]);
+    return cards.map((card) => {
+      const own = <T extends { cardId?: unknown }>(items: T[]) => items.filter((item) => String(item.cardId) === card.id);
+      const figures = { today, purchases: own(purchases), charges: own(charges), payments: own(payments) };
+      return toCardResponse(card, {
+        totalDebt: calculateCardDebt(figures),
+        nextPayment: calculateNextPayment({ ...figures, paymentDay: card.paymentDay }),
+      });
+    });
   }
 
   /**

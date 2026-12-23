@@ -62,7 +62,7 @@ export class BudgetSummaryService {
 
   /** El estimado y lo pagado de cada tarjeta del usuario en el mes. */
   private async cardsOfMonth(userId: string, month: string) {
-    const cards = await this.cards.list(userId);
+    const cards = await this.cards.listOwned(userId);
     // ponytail: unas consultas por tarjeta; si un usuario llegara a tener muchas, leer compras, cargos y pagos de una vez.
     return Promise.all(
       cards.map(async ({ id, name }) => {

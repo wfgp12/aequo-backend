@@ -43,7 +43,21 @@ export const MESSAGES = {
   withPayments: 'No se puede eliminar una tarjeta que ya tiene pagos registrados',
 };
 
-export const CARD_KEYS = ['createdAt', 'effectiveAnnualRate', 'id', 'interestFreeSingleInstallment', 'name', 'updatedAt'];
+/** Las doce claves de una tarjeta (paquetes 105 y 107, D6 de `criteria/08-card-debt.md`), ordenadas. */
+export const CARD_KEYS = [
+  'availableCredit',
+  'createdAt',
+  'creditLimit',
+  'cutoffDay',
+  'effectiveAnnualRate',
+  'id',
+  'interestFreeSingleInstallment',
+  'name',
+  'nextPayment',
+  'paymentDay',
+  'totalDebt',
+  'updatedAt',
+];
 export const CHARGE_KEYS = ['active', 'cardId', 'createdAt', 'description', 'id', 'updatedAt', 'value'];
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const ID = /^[0-9a-f]{24}$/;
@@ -54,6 +68,13 @@ export const expectedCard = (partial: Record<string, unknown> = {}) => ({
   name: expect.any(String),
   effectiveAnnualRate: expect.any(Number),
   interestFreeSingleInstallment: expect.any(Boolean),
+  // Los tres datos nuevos y las tres cifras calculadas (D6): por defecto, una tarjeta sin compras, cupo ni día de pago (deuda 0).
+  creditLimit: null,
+  cutoffDay: null,
+  paymentDay: null,
+  totalDebt: 0,
+  availableCredit: null,
+  nextPayment: null,
   createdAt: expect.stringMatching(ISO_DATE),
   updatedAt: expect.stringMatching(ISO_DATE),
   ...partial,

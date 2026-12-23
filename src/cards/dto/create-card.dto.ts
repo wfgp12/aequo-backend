@@ -1,9 +1,23 @@
+import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsNotEmpty, IsNumber, IsString, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsInt, IsNotEmpty, IsNumber, IsString, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { trim } from '../../categories/dto/create-category.dto.js';
+import { MAX_AMOUNT } from '../../transactions/dto/create-transaction.dto.js';
 
 export const CARD_NAME_MAX = 50;
+
+/** Un dato opcional que también puede llegar `null` (al editar lo borra): solo se valida si trae un valor. */
+const OptionalValue = () => ValidateIf((_dto, value) => value !== undefined && value !== null);
+
+/** Día del mes de 1 a 31, entero y opcional (`cutoffDay` y `paymentDay`). */
+const DayOfMonth = (field: string) =>
+  applyDecorators(
+    OptionalValue(),
+    IsInt({ message: `${field} debe ser un número entero` }),
+    Min(1, { message: `${field} debe ser un día del mes entre 1 y 31` }),
+    Max(31, { message: `${field} debe ser un día del mes entre 1 y 31` }),
+  );
 
 export class CreateCardDto {
   @ApiProperty({
@@ -41,4 +55,45 @@ export class CreateCardDto {
   @ValidateIf((_dto, value) => value !== undefined)
   @IsBoolean({ message: 'interestFreeSingleInstallment debe ser verdadero o falso' })
   interestFreeSingleInstallment?: boolean;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    minimum: 0,
+    maximum: MAX_AMOUNT,
+    example: 5000000,
+    description: `Cupo de la tarjeta en pesos colombianos: de 0 a ${MAX_AMOUNT} y con máximo 2 decimales. El 0 es un cupo válido (no significa «sin cupo»). Opcional: sin él la tarjeta no calcula \`availableCredit\`. Al crear, \`null\` es lo mismo que no enviarlo; al editar, \`null\` borra el cupo guardado. Lo calculado a partir de él (\`availableCredit\`) no se acepta en el cuerpo.`,
+  })
+  @OptionalValue()
+  @IsNumber(
+    { allowNaN: false, allowInfinity: false, maxDecimalPlaces: 2 },
+    { message: 'creditLimit debe ser un número finito con máximo 2 decimales' },
+  )
+  @Min(0, { message: 'creditLimit no puede ser negativo' })
+  @Max(MAX_AMOUNT, { message: `creditLimit no puede superar ${MAX_AMOUNT}` })
+  creditLimit?: number | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    minimum: 1,
+    maximum: 31,
+    example: 25,
+    description:
+      'Día del mes (entero de 1 a 31) en que la tarjeta corta la cuenta. Es solo informativo: no cambia en qué mes cae una compra ni las cuotas. No se valida contra `paymentDay`. Opcional; al crear, `null` es lo mismo que no enviarlo y al editar, `null` lo borra.',
+  })
+  @DayOfMonth('cutoffDay')
+  cutoffDay?: number | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    minimum: 1,
+    maximum: 31,
+    example: 10,
+    description:
+      'Día del mes (entero de 1 a 31) en que se paga la tarjeta. Con él se calcula `nextPayment`; en un mes más corto (31 en abril, 30 o 31 en febrero) el pago cae el último día del mes. No se valida contra `cutoffDay`. Opcional; al crear, `null` es lo mismo que no enviarlo y al editar, `null` lo borra.',
+  })
+  @DayOfMonth('paymentDay')
+  paymentDay?: number | null;
 }

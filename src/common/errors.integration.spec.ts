@@ -714,6 +714,13 @@ describe('Formato de las respuestas de error (integración)', () => {
       name: 'Visa',
       effectiveAnnualRate: 0.2921,
       interestFreeSingleInstallment: false,
+      // Contrato de doce claves (D6): los tres datos opcionales y las tres cifras calculadas; una tarjeta nueva no tiene compras ni cupo.
+      creditLimit: null,
+      cutoffDay: null,
+      paymentDay: null,
+      totalDebt: 0,
+      availableCredit: null,
+      nextPayment: null,
       createdAt: expect.any(String),
       updatedAt: expect.any(String),
     };
