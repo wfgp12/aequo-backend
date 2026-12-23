@@ -12,10 +12,9 @@ import {
 describe('Indicadores: rangos en años de tres cifras (integración)', () => {
   const e = useIndicatorsEnvironment();
 
-  /** Un movimiento a mediodía UTC, para que la zona horaria no lo pase a otro día. */
-  const noon = (date: string) => ({ date: new Date(`${date}T12:00:00.000Z`) });
-  const income = (date: string, amount: number) => e.seedIncome(date, amount, noon(date));
-  const expense = (date: string, amount: number) => e.seedExpense(date, amount, noon(date));
+  // El harness siembra a medianoche UTC, como guarda las fechas CalendarDate.
+  const income = (date: string, amount: number) => e.seedIncome(date, amount);
+  const expense = (date: string, amount: number) => e.seedExpense(date, amount);
 
   it('CA-RF43-60 un rango de marzo a mayo del año 0500 responde 200 con las cifras de sus tres meses', async () => {
     await e.saveContributions(WORKED_EXAMPLE);
