@@ -1,4 +1,7 @@
 import { Controller, Delete, Get, HttpCode, Inject } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import type { Model } from 'mongoose';
+import { Transaction } from '../transactions/transaction.schema.js';
 import {
   ApiBearerAuth,
   ApiInternalServerErrorResponse,
@@ -10,14 +13,17 @@ import {
 } from '@nestjs/swagger';
 import { AuthService } from '../auth/auth.service.js';
 import { CurrentUser } from '../auth/decorators.js';
-import { UserResponseDto } from '../auth/dto/login-response.dto.js';
+import { ProfileResponseDto } from '../auth/dto/login-response.dto.js';
 import { InternalErrorDto, InvalidSessionErrorDto } from '../common/dto/error-response.dto.js';
 
 @ApiTags('users')
 @ApiBearerAuth()
 @Controller('users')
 export class UsersController {
-  constructor(@Inject(AuthService) private readonly auth: AuthService) {}
+  constructor(
+    @Inject(AuthService) private readonly auth: AuthService,
+    @InjectModel(Transaction.name) private readonly transactions: Model<Transaction>,
+  ) {}
 
   @Get('me')
   @ApiOperation({
@@ -27,13 +33,13 @@ Devuelve los datos básicos del usuario dueño de la sesión. **Requiere sesión
 
 **Reglas a tener en cuenta**
 - El usuario se toma **siempre del JWT** (campo \`sub\`). El endpoint no recibe ningún id ni parámetro, así que nadie puede consultar el perfil de otro usuario.
-- La respuesta tiene los mismos campos que \`user\` en \`POST /auth/login\`: \`id\`, \`name\`, \`email\` y \`photoUrl\`. Nunca incluye el UID de Firebase ni campos internos.
+- La respuesta tiene los campos de \`user\` en \`POST /auth/login\` (\`id\`, \`name\`, \`email\`, \`photoUrl\` y \`memberSince\`, que sirve para "Miembro desde") y además \`transactionCount\`, que el login no trae: el número de movimientos (transacciones) del usuario, de cualquier tipo, el mismo total que lista \`GET /transactions\` sin filtros. No cuenta las compras con tarjeta de crédito (un avance en efectivo sí suma 1). Se calcula al leer y no se guarda nada. Nunca incluye el UID de Firebase ni campos internos.
 - Si el JWT es válido pero el usuario ya no existe (por ejemplo, porque eliminó su cuenta), responde \`401\`: esa sesión ya no es válida y el cliente debe cerrarla y volver al login.
 `.trim(),
   })
   @ApiOkResponse({
-    type: UserResponseDto,
-    description: 'Perfil del usuario autenticado.',
+    type: ProfileResponseDto,
+    description: 'Perfil del usuario autenticado, con `transactionCount`.',
   })
   @ApiUnauthorizedResponse({
     type: InvalidSessionErrorDto,
@@ -44,8 +50,11 @@ Devuelve los datos básicos del usuario dueño de la sesión. **Requiere sesión
     type: InternalErrorDto,
     description: 'Fallo inesperado, por ejemplo MongoDB no disponible. Reintentar más tarde.',
   })
-  getProfile(@CurrentUser() userId: string): Promise<UserResponseDto> {
-    return this.auth.getProfile(userId);
+  async getProfile(@CurrentUser() userId: string): Promise<ProfileResponseDto> {
+    const profile = await this.auth.getProfile(userId);
+    // Se cuenta al leer y no se guarda nada; las compras de tarjeta viven en otra colección y no entran.
+    const transactionCount = await this.transactions.countDocuments({ userId });
+    return { ...profile, transactionCount };
   }
 
   @Delete('me')

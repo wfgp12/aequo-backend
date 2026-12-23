@@ -39,6 +39,16 @@ export class UserResponseDto {
   memberSince: string;
 }
 
+export class ProfileResponseDto extends UserResponseDto {
+  @ApiProperty({
+    type: Number,
+    example: 42,
+    description:
+      'Número de movimientos (transacciones) que el usuario tiene registrados, de cualquier tipo: ingresos, egresos, préstamos recibidos y avances, pagos de deuda y pagos de tarjeta. Es el mismo total que lista `GET /transactions` sin filtros, sin importar la fecha. **No cuenta las compras con tarjeta de crédito** (un avance en efectivo sí suma 1, por la transacción del dinero recibido). Se calcula al consultar; no se guarda. Sirve para mostrar "Movimientos registrados" en el perfil.',
+  })
+  transactionCount: number;
+}
+
 export class LoginResponseDto {
   @ApiProperty({
     type: String,
