@@ -2,6 +2,8 @@ import { ConfigModule } from '@nestjs/config';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { User } from '../users/user.schema.js';
+import { Transaction } from '../transactions/transaction.schema.js';
+import { RealInMemoryTransactions } from '../../test/cards/purchases-collections.js';
 import { AuthModule } from './auth.module.js';
 import { FIREBASE_AUTH } from './firebase-auth.provider.js';
 
@@ -11,6 +13,9 @@ const compileAuth = () =>
   })
     .overrideProvider(getModelToken(User.name))
     .useValue({})
+    // El perfil cuenta las transacciones del usuario (paquete 108): `AuthModule` registra su modelo.
+    .overrideProvider(getModelToken(Transaction.name))
+    .useValue(new RealInMemoryTransactions())
     .overrideProvider(FIREBASE_AUTH)
     .useValue({})
     .compile();
