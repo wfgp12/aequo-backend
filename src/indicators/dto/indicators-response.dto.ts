@@ -1,8 +1,31 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class IndicatorsResponseDto {
-  @ApiProperty({ type: String, example: '2026-12', description: 'El mes calculado, siempre `YYYY-MM`.' })
-  period: string;
+  @ApiPropertyOptional({
+    type: String,
+    example: '2026-12',
+    description:
+      'El mes calculado, siempre `YYYY-MM`. Solo se devuelve en una consulta por `month` (o sin parámetros); con `from` y `to` vienen `from` y `to` en su lugar.',
+  })
+  period?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date',
+    example: '2026-10-01',
+    description:
+      'Primer día del rango consultado, `YYYY-MM-DD`, tal como se envió. Solo se devuelve en una consulta con `from` y `to`, en lugar de `period`.',
+  })
+  from?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date',
+    example: '2026-12-31',
+    description:
+      'Último día del rango consultado, `YYYY-MM-DD`, tal como se envió. Solo se devuelve en una consulta con `from` y `to`, en lugar de `period`.',
+  })
+  to?: string;
 
   @ApiProperty({
     type: Number,

@@ -10,7 +10,7 @@ const indexOf = (month: string) => {
 };
 
 const monthOf = (index: number) =>
-  `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+  `${String(Math.floor(index / 12)).padStart(4, '0')}-${String((index % 12) + 1).padStart(2, '0')}`;
 
 /** Cantidad de meses del rango, ambos extremos incluidos. */
 export const countMonths = (from: string, to: string) =>

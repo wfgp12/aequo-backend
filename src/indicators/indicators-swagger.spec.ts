@@ -28,11 +28,13 @@ const FIELDS = [
   'committedPercentage',
   'deductedContributions',
   'expenses',
+  'from',
   'netOwnIncome',
   'ownIncome',
   'period',
   'savedPercentage',
   'savings',
+  'to',
 ];
 
 describe('Swagger de los indicadores (paquete 7.3.1)', () => {
@@ -86,7 +88,7 @@ describe('Swagger de los indicadores (paquete 7.3.1)', () => {
     expect(month.example ?? month.schema?.example).toBeDefined();
   });
 
-  it('CA-RF43-28 documenta cada una de las nueve claves de la respuesta con descripción y ejemplo, y los porcentajes como anulables', () => {
+  it('CA-RF43-28 documenta cada una de las once claves de la respuesta (period, from y to opcionales) con descripción y ejemplo, y los porcentajes como anulables', () => {
     const schema = resolve(operation(INDICATORS).responses['200'].content['application/json'].schema);
 
     expect(sorted(Object.keys(schema.properties))).toEqual(FIELDS);
