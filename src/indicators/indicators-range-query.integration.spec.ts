@@ -216,7 +216,7 @@ describe('Indicadores: consulta del rango (integración)', () => {
     it.each([
       ['121 meses (de enero de 2016 a enero de 2026)', '2016-01-01', '2026-01-01'],
       ['121 meses aunque dura menos de diez años (del 31 de diciembre de 2016 al 1 de diciembre de 2026)', '2016-12-31', '2026-12-01'],
-      ['el rango más largo posible', '0001-01-01', '9999-12-31'],
+      ['el rango más largo posible', '1000-01-01', '9999-12-31'],
     ])('CA-RF43-56 %s responde 400 VALIDATION_ERROR con el mensaje del tope y no calcula nada', async (_name, from, to) => {
       await seedTwoIncomes();
 

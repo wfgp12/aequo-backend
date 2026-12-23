@@ -646,12 +646,16 @@ The contributions configuration of the worked example (7.2.2) is unchanged: `act
 ### CA-RF43-56 — Maximum length of the range *(D13 (c) approved on 2026-12-22; 120 calendar months)*
 
 - **Given** a user with an income of 1000000 on `2016-01-01` and another on `2026-01-01`
-- **When** it calls the indicators of `2016-01-01` to `2025-12-31` (120 calendar months), of `2016-01-01` to `2026-01-01` (121), of `2016-12-31` to `2026-12-01` (121 months although it is under ten years) and of `0001-01-01` to `9999-12-31`
+- **When** it calls the indicators of `2016-01-01` to `2025-12-31` (120 calendar months), of `2016-01-01` to `2026-01-01` (121), of `2016-12-31` to `2026-12-01` (121 months although it is under ten years) and of `1000-01-01` to `9999-12-31`
 - **Then** the first answers 200 (`ownIncome` 1000000: the income of `2026-01-01` is outside); the other three answer 400 `VALIDATION_ERROR` with `message` an array that contains `from y to no pueden abarcar más de 120 meses`, and nothing is calculated
 - **And** the length is counted in calendar months touched, not in days, and the check is independent of the contributions configuration and of `X-Time-Zone`
 - **And** with `from` after `to` or a malformed date the errors of CA-RF43-45 are the ones answered (which precedence applies when both rules are broken is not asserted: only status 400 and an array `message`)
 
-> Decided with D13 (c): the value 120 and the text of the message were approved on 2026-12-22. The test of `0001-01-01` to `9999-12-31` has a time limit: an implementation without the cap would try to read every month, and the test must fail by time or by status, not hang. The cases with `from` after `to` (like the multi-rule cases of CA-RF43-46) are a regression guard that already passes today (through the unknown-parameter 400).
+> Decided with D13 (c): the value 120 and the text of the message were approved on 2026-12-22.
+>
+> Decided (2026-12-23, D15 option b): the huge-range example is `from=1000-01-01&to=9999-12-31` (answers 400 with `from y to no pueden abarcar más de 120 meses`); the high border stays `9999-12-31`. The shared validator `CalendarDate` is **not** changed (it goes back to strict `IsISO8601`), so dates with a year from `0000` to `0099` keep answering a 400 validation error as before; ranges in years of three digits are covered by CA-RF43-60.
+>
+> The test of `1000-01-01` to `9999-12-31` has a time limit: an implementation without the cap would try to read every month, and the test must fail by time or by status, not hang. The cases with `from` after `to` (like the multi-rule cases of CA-RF43-46) are a regression guard that already passes today (through the unknown-parameter 400).
 
 ### CA-RF43-57 — A range inside one month, and two ranges that split a month *(D11 (a) and D14 (a))*
 
@@ -678,6 +682,18 @@ The contributions configuration of the worked example (7.2.2) is unchanged: `act
 - **And** in a range of several months, a month that has only borrowed money (a loan of 500000 in November, with incomes of 3000000 in October and December) deducts 0: `deductedContributions` 340880, `ownIncome` 6000000, `netOwnIncome` 5659120, `borrowedMoney` 500000
 
 > Depends on D11 (a). It follows from `min(total, own income of the slice)` with an own income of 0; it is written down so that an implementation that deducted over `borrowedMoney` does not pass.
+
+
+### CA-RF43-60 — A valid range in three-digit years answers 200 with one reading per month, never 500 *(added on 2026-12-23, D15 option b)*
+
+- **Given** a user with the worked contributions example active, and own incomes of 1000000 on `0500-03-15`, 2000000 on `0500-04-15` and 3000000 on `0500-05-30`, and an expense of 500000 on `0500-04-20` (every movement at midday UTC, so the zone does not move it to another day)
+- **When** it calls the indicators of `0500-03-01` to `0500-05-31`
+- **Then** the answer is 200 (never 500) with `from` `0500-03-01` and `to` `0500-05-31` as sent, `ownIncome` 6000000, `deductedContributions` 511320 (170440 in each of the three months), `netOwnIncome` 5488680, `borrowedMoney` 0, `expenses` 500000, `savings` 4988680, `committedPercentage` 9.109658424247725 and `savedPercentage` 90.89034157575227 (percentages with `toBeCloseTo`, 6 decimals)
+- **And** a range that crosses from year `0999` to year `1000` (`0999-11-01` to `1000-02-28`, four calendar months) also answers 200: with incomes of 1000000 on `0999-11-15`, 2000000 on `1000-01-15` and 1000000 on `1000-02-28` and an expense of 400000 on `1000-01-20`, `ownIncome` is 4000000, `deductedContributions` 511320 (December `0999` has no income and deducts 0), `netOwnIncome` 3488680, `expenses` 400000, `savings` 3088680, `committedPercentage` 11.465654631551187 and `savedPercentage` 88.53434536844881
+- **And** the last day of a month in a three-digit year is read correctly: a leap February (`0400-02-01` to `0400-02-29`, with an income of 1000000 on `0400-02-29`) answers 200 with `ownIncome` 1000000 and `deductedContributions` 170440, and `0500-02-01` to `0500-02-28` (500 is not a leap year) answers 200
+- **And** the 120-month cap still counts these years: `0500-01-01` to `0509-12-31` (120 months) answers 200 and `0500-01-01` to `0510-01-01` (121) answers 400 with `from y to no pueden abarcar más de 120 meses`
+
+> Why: the month helpers of the range (the month of a date, the months between two dates and the last day of a month) must not drop the zero padding of the year to four digits; a year of three digits is a valid `YYYY-MM-DD`. Years `0000` to `0099` are **not** covered here: they keep answering 400 (see the decision of CA-RF43-56). The expected red today depends on the current implementation, which the tester does not see: a 500 or a wrong figure (a month read outside its slice) is expected if the helpers do not pad the year.
 
 ---
 
