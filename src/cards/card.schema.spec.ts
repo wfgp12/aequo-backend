@@ -35,10 +35,14 @@ describe('Esquema de Tarjeta de crédito', () => {
         (field) => !['_id', '__v', 'createdAt', 'updatedAt'].includes(field),
       );
 
+      // Los tres opcionales (cupo, día de corte, día de pago) se guardan; totalDebt, availableCredit y nextPayment se calculan al leer.
       expect(fields.sort()).toEqual([
+        'creditLimit',
+        'cutoffDay',
         'effectiveAnnualRate',
         'interestFreeSingleInstallment',
         'name',
+        'paymentDay',
         'userId',
       ]);
     });
