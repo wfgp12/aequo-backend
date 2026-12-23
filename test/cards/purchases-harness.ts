@@ -19,6 +19,8 @@ import { CardsModule } from '../../src/cards/cards.module.js';
 import { Transaction } from '../../src/transactions/transaction.schema.js';
 import { TransactionsModule } from '../../src/transactions/transactions.module.js';
 import { BudgetsModule } from '../../src/budgets/budgets.module.js';
+import { DebtsModule } from '../../src/debts/debts.module.js';
+import { InMemoryDebts } from '../debts/debts-harness.js';
 import { ErrorsModule } from '../../src/common/errors.module.js';
 import { InMemoryBudgets, InMemoryObligations, testingModuleWithBudgetModels } from '../budgets/budgets-collections.js';
 import { User } from '../../src/users/user.schema.js';
@@ -54,6 +56,9 @@ export { InMemoryIdempotencyKeys, OTHER_USER_ID, TEST_JWT_SECRET, USER_ID };
 export { messageStartsWithField, messageMentionsField } from '../common/helpers.js';
 
 const ObjectId = mongoose.Types.ObjectId;
+
+/** Ruta del módulo del resumen de deuda (D4 de `criteria/08-card-debt.md`), relativa a este archivo. */
+const DEBT_SUMMARY_MODULE_PATH = '../../src/debt-summary/debt-summary.module.js';
 
 export const MESSAGES = {
   cardNotFound: 'Tarjeta no encontrada',
@@ -182,6 +187,10 @@ export interface CardData {
   name?: string;
   effectiveAnnualRate?: number;
   interestFreeSingleInstallment?: boolean;
+  /** Datos nuevos de los paquetes 105 y 107 (opcionales; sin ellos la tarjeta se guarda como antes). */
+  creditLimit?: number;
+  cutoffDay?: number;
+  paymentDay?: number;
 }
 
 export interface PurchasesEnvironment {
@@ -192,6 +201,8 @@ export interface PurchasesEnvironment {
   transactions: RealInMemoryTransactions;
   categories: RealInMemoryCategories;
   idempotencyKeys: InMemoryIdempotencyKeys;
+  /** Deudas en memoria (solo se usan con `usePurchasesEnvironment({ withDebts: true })`, paquetes 105 y 107). */
+  debts: InMemoryDebts;
   /** Presupuestos y obligaciones en memoria (paquete 7.1.2). */
   budgets: InMemoryBudgets;
   obligations: InMemoryObligations;
@@ -358,7 +369,13 @@ export interface PurchasesEnvironment {
  * Con `withSavings`, la aplicación incluye también `SavingsModule` (paquete 3.1.5: comprobar que registrar o eliminar una
  * compra por la API se refleja en `GET /savings/recommendations`).
  */
-export function usePurchasesEnvironment({ withSavings = false, withBudgets = false } = {}): PurchasesEnvironment {
+export function usePurchasesEnvironment({
+  withSavings = false,
+  withBudgets = false,
+  withDebts = false,
+  withDebtSummary = false,
+  withErrors = false,
+} = {}): PurchasesEnvironment {
   const environment = {} as PurchasesEnvironment;
 
   beforeEach(async () => {
@@ -369,6 +386,7 @@ export function usePurchasesEnvironment({ withSavings = false, withBudgets = fal
     const transactions = new RealInMemoryTransactions();
     const categories = new RealInMemoryCategories();
     const idempotencyKeys = new InMemoryIdempotencyKeys();
+    const debts = new InMemoryDebts();
     const goals = new GoalsWithAggregation();
     const budgets = new InMemoryBudgets();
     const obligations = new InMemoryObligations();
@@ -410,6 +428,7 @@ export function usePurchasesEnvironment({ withSavings = false, withBudgets = fal
       CreditPurchase: purchases,
       Transaction: transactions,
       Category: categories,
+      Debt: debts,
     };
     const users = {
       schema: new mongoose.Schema({ firebaseUid: String }),
@@ -421,17 +440,26 @@ export function usePurchasesEnvironment({ withSavings = false, withBudgets = fal
       },
     };
 
+    // `DebtSummaryModule` (D4 de 08-card-debt.md) todavía puede no existir: se carga en la ejecución, no al importar el
+    // archivo, para que cada prueba que lo necesita falle por separado y con su razón (no el archivo entero).
+    const summaryModule = withDebtSummary
+      ? [(await import(/* @vite-ignore */ DEBT_SUMMARY_MODULE_PATH)).DebtSummaryModule]
+      : [];
+
     const testingModule = await testingModuleWithBudgetModels({
       imports: [
         ConfigModule.forRoot({ ignoreEnvFile: true, isGlobal: true }),
         AuthModule,
         CardsModule,
+        ...(withDebts || withDebtSummary ? [DebtsModule] : []),
+        ...summaryModule,
         CategoriesModule,
         TransactionsModule,
         ReportsModule,
         ...(withSavings ? [SavingsModule] : []),
         // `ErrorsModule` publica `code` y `action`: solo aquí, para no cambiar la forma de los errores de otras suites.
-        ...(withBudgets ? [BudgetsModule, ErrorsModule] : []),
+        ...(withBudgets ? [BudgetsModule] : []),
+        ...(withBudgets || withErrors ? [ErrorsModule] : []),
       ],
       controllers: [UsersController],
     }, budgets, obligations)
@@ -450,6 +478,8 @@ export function usePurchasesEnvironment({ withSavings = false, withBudgets = fal
       .useValue(categories)
       .overrideProvider(getModelToken(IdempotencyKey.name))
       .useValue(idempotencyKeys)
+      .overrideProvider(getModelToken('Debt'))
+      .useValue(debts)
       .overrideProvider(getModelToken(SavingGoal.name))
       .useValue(goals)
       .overrideProvider(FIREBASE_AUTH)
@@ -501,6 +531,7 @@ export function usePurchasesEnvironment({ withSavings = false, withBudgets = fal
       transactions,
       categories,
       idempotencyKeys,
+      debts,
       goals,
       budgets,
       obligations,
@@ -686,6 +717,9 @@ export function usePurchasesEnvironment({ withSavings = false, withBudgets = fal
           name = 'Visa',
           effectiveAnnualRate = 0.2921,
           interestFreeSingleInstallment,
+          creditLimit,
+          cutoffDay,
+          paymentDay,
         } = data;
         const card = await cards.create({
           userId,
@@ -694,6 +728,9 @@ export function usePurchasesEnvironment({ withSavings = false, withBudgets = fal
           ...(interestFreeSingleInstallment === undefined
             ? {}
             : { interestFreeSingleInstallment }),
+          ...(creditLimit === undefined ? {} : { creditLimit }),
+          ...(cutoffDay === undefined ? {} : { cutoffDay }),
+          ...(paymentDay === undefined ? {} : { paymentDay }),
         });
         stamp(cards, card.id);
         return card.id;
