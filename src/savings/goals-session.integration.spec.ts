@@ -10,6 +10,8 @@ import { FIREBASE_AUTH } from '../auth/firebase-auth.provider.js';
 import { TokenService } from '../auth/token.service.js';
 import { createValidationPipe } from '../common/validation-pipe.js';
 import { User } from '../users/user.schema.js';
+import { Transaction } from '../transactions/transaction.schema.js';
+import { RealInMemoryTransactions } from '../../test/cards/purchases-collections.js';
 import { UsersController } from '../users/users.controller.js';
 import {
   InMemoryGoals,
@@ -104,6 +106,9 @@ describe('Metas de ahorro: sesión y datos del usuario (integración)', () => {
       })
         .overrideProvider(getModelToken(User.name))
         .useValue(users)
+        // El perfil cuenta las transacciones del usuario (paquete 108): `AuthModule` registra su modelo.
+        .overrideProvider(getModelToken(Transaction.name))
+        .useValue(new RealInMemoryTransactions())
         .overrideProvider(FIREBASE_AUTH)
         .useValue({})
         .compile();

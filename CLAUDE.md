@@ -48,7 +48,7 @@ It contains **only the backend**: the REST API that handles authentication, fina
 
 Inside the backend, the **entity** classes (Mongoose) are deliberately anemic — data only. All behavior lives in **service** classes, one per functional module (conceptual names; the real methods are in the code and in `/api/docs`):
 
-- `AuthService` — verifyIdToken(idToken), generateJwt(user), getProfile(userId), deleteAccount(userId)
+- `AuthService` — verifyIdToken(idToken), generateJwt(user), getProfile(userId), deleteAccount(userId). `GET /users/me` (`UsersController`) agrega `transactionCount` al perfil (RF-49): los documentos de `transactions` del usuario, de cualquier `flowType` y sin compras de tarjeta, calculado al leer; el `user` del login no lo trae (`ProfileResponseDto` extiende `UserResponseDto`)
 - `TransactionsService` — create(dto), list(filters), update(id, dto), remove(id)
 - `CategoriesService` — create(dto), rename(id, dto), remove(id) (reassigns to the fallback category), list(), findFallback(type)
 - `ReportsService` — getByPeriod(period), getByCategory(period), comparePeriods(type), getTrend(range)

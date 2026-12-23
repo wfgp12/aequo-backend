@@ -6,7 +6,9 @@ import mongoose from 'mongoose';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { createValidationPipe } from '../common/validation-pipe.js';
+import { Transaction } from '../transactions/transaction.schema.js';
 import { User } from '../users/user.schema.js';
+import { RealInMemoryTransactions } from '../../test/cards/purchases-collections.js';
 import { AuthModule } from './auth.module.js';
 import { UsersController } from '../users/users.controller.js';
 import { CurrentUser } from './decorators.js';
@@ -94,6 +96,9 @@ describe('Flujo de login (integración: AuthModule real, Firebase y MongoDB simu
     })
       .overrideProvider(getModelToken(User.name))
       .useValue(users)
+      // El perfil cuenta las transacciones del usuario (paquete 108): aquí, ninguna. Sin módulo que registre el modelo, no hace nada.
+      .overrideProvider(getModelToken(Transaction.name))
+      .useValue(new RealInMemoryTransactions())
       .overrideProvider(FIREBASE_AUTH)
       .useValue({ verifyIdToken })
       .compile();
@@ -162,8 +167,8 @@ describe('Flujo de login (integración: AuthModule real, Firebase y MongoDB simu
       const luisProfile = await profile(`Bearer ${luis.accessToken}`);
 
       expect(anaProfile.status).toBe(200);
-      expect(anaProfile.body).toEqual({ id: ana.user.id, name: 'Ana', email: 'ana@gmail.com', photoUrl: 'https://foto/ana.png', memberSince: expect.any(String) });
-      expect(luisProfile.body).toEqual({ id: luis.user.id, name: 'Luis', email: 'luis@gmail.com', photoUrl: null, memberSince: expect.any(String) });
+      expect(anaProfile.body).toEqual({ id: ana.user.id, name: 'Ana', email: 'ana@gmail.com', photoUrl: 'https://foto/ana.png', memberSince: expect.any(String), transactionCount: 0 });
+      expect(luisProfile.body).toEqual({ id: luis.user.id, name: 'Luis', email: 'luis@gmail.com', photoUrl: null, memberSince: expect.any(String), transactionCount: 0 });
     });
 
     it('memberSince es la fecha de creación de la cuenta (ISO 8601) y no cambia en logins posteriores', async () => {
@@ -184,7 +189,7 @@ describe('Flujo de login (integración: AuthModule real, Firebase y MongoDB simu
 
       const response = await profile(`Bearer ${body.accessToken}`);
 
-      expect(Object.keys(response.body).sort()).toEqual(['email', 'id', 'memberSince', 'name', 'photoUrl']);
+      expect(Object.keys(response.body).sort()).toEqual(['email', 'id', 'memberSince', 'name', 'photoUrl', 'transactionCount']);
       expect(JSON.stringify(response.body)).not.toContain('uid-secreto');
     });
 
