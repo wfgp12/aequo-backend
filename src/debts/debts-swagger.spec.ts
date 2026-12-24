@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { type OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
+import { ERROR_ACTIONS } from '../common/error-catalog.js';
 import { buildSwaggerConfig } from '../common/swagger.js';
 import { ReportsController } from '../reports/reports.controller.js';
 
@@ -180,6 +181,43 @@ describe('Swagger de las deudas y los préstamos', () => {
     for (const field of ['id', 'amount', 'date', 'description', 'createdAt']) {
       documented(payment?.properties?.[field], `payment.${field}`);
     }
+  });
+
+  // Corrección de la 6.2.1 (#114): el abono anterior al préstamo más antiguo.
+  const BEFORE_LOAN = 'DEBT_PAYMENT_BEFORE_LOAN';
+
+  it('CA-RF37-53 el código está en el catálogo con su action', () => {
+    expect((ERROR_ACTIONS as Record<string, string | undefined>)[BEFORE_LOAN]).toBe(
+      'Elige la fecha del préstamo más antiguo o una posterior',
+    );
+  });
+
+  it('CA-RF37-53 la descripción general lo menciona entre los códigos 409', () => {
+    const conflicts = (apiDocument.info.description ?? '').split('\n').find((line) => line.startsWith('- Conflicto (409)'));
+
+    expect(conflicts).toContain(BEFORE_LOAN);
+  });
+
+  it('CA-RF37-54 la respuesta 409 del POST menciona el código y su mensaje', () => {
+    const conflict = operation('post', PAYMENTS_PATH)?.responses['409'] as { description?: string } | undefined;
+
+    expect(conflict?.description).toContain(BEFORE_LOAN);
+    expect(conflict?.description).toContain('La fecha del abono es anterior a la del préstamo más antiguo de la deuda');
+  });
+
+  it('CA-RF37-54 la descripción del POST menciona el código y que el mismo día se permite', () => {
+    const description = operation('post', PAYMENTS_PATH)?.description ?? '';
+
+    expect(description).toContain(BEFORE_LOAN);
+    expect(description).toMatch(/mismo día/i);
+  });
+
+  it('CA-RF37-54 el campo date dice que no puede ser anterior al préstamo más antiguo', () => {
+    const op = operation('post', PAYMENTS_PATH) as (Operation & { requestBody?: any }) | undefined;
+    const date = resolver(op?.requestBody?.content?.['application/json']?.schema)?.properties?.date;
+
+    expect(date?.description).toMatch(/anterior/i);
+    expect(date?.description).toMatch(/préstamo más antiguo/i);
   });
 
   it('CA-RF34-16 el resumen del periodo documenta availableMoney', () => {

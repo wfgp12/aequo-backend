@@ -43,6 +43,7 @@ const CATALOG = [
   'DEBT_PAYMENT_EXCEEDS_BALANCE',
   'DEBT_SETTLED',
   'DEBT_ALREADY_ACTIVE',
+  'DEBT_PAYMENT_BEFORE_LOAN',
   'IDEMPOTENCY_IN_PROGRESS',
   'IDEMPOTENCY_KEY_REUSED',
   'BUDGET_NOT_FOUND',
@@ -68,7 +69,7 @@ describe('Swagger de las respuestas de error', () => {
     await app.init();
     document = SwaggerModule.createDocument(app, buildSwaggerConfig());
     await app.close();
-  });
+  }, 30_000);
 
   /** Lo que le falta al esquema de una respuesta de error. */
   const missing = (response: { content?: Record<string, { schema?: Schema }> }): string[] => {

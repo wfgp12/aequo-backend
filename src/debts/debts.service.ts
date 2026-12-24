@@ -33,6 +33,7 @@ const MESSAGES = {
   paymentNotFound: 'Abono no encontrado',
   paymentExceedsBalance: 'El abono supera el saldo de la deuda',
   debtSettled: 'La deuda ya está saldada',
+  paymentBeforeLoan: 'La fecha del abono es anterior a la del préstamo más antiguo de la deuda',
   debtAlreadyActive: 'Ya tienes otra deuda activa con esa persona: no se puede reabrir esta',
 };
 
@@ -242,7 +243,8 @@ export class DebtsService {
 
   /**
    * Registra un abono a la deuda: una transacción `EXPENSE` `DEBT_PAYMENT`. Con el saldo de 6.1.3 (a hoy en la zona dada)
-   * rechaza abonar a una deuda ya pagada o pasarse del saldo, y marca la deuda `settled` si el abono la deja pagada.
+   * rechaza abonar a una deuda ya pagada, antes del préstamo más antiguo o pasarse del saldo, y marca la deuda
+   * `settled` si el abono la deja pagada.
    */
   registerPayment(
     userId: string,
@@ -265,7 +267,11 @@ export class DebtsService {
     if (debt.settled || isPaidOff(figuresOf(debt, loans, payments, today).balance))
       throw withCode('DEBT_SETTLED', new ConflictException(MESSAGES.debtSettled));
 
-    const figures = figuresOf(debt, loans, [...payments, { amount: dto.amount, date: toDate(dto.date) }], today);
+    const date = toDate(dto.date);
+    if (loans.every((loan) => date < loan.date))
+      throw withCode('DEBT_PAYMENT_BEFORE_LOAN', new ConflictException(MESSAGES.paymentBeforeLoan));
+
+    const figures = figuresOf(debt, loans, [...payments, { amount: dto.amount, date }], today);
     if (exceedsBalance(figures.balance))
       throw withCode('DEBT_PAYMENT_EXCEEDS_BALANCE', new ConflictException(MESSAGES.paymentExceedsBalance));
 
@@ -273,7 +279,7 @@ export class DebtsService {
       userId: debt.userId,
       type: TransactionType.EXPENSE,
       amount: dto.amount,
-      date: toDate(dto.date),
+      date,
       paymentMethod: PaymentMethod.CASH,
       description: dto.description ?? DEFAULT_PAYMENT_DESCRIPTION,
       flowType: FlowType.DEBT_PAYMENT,

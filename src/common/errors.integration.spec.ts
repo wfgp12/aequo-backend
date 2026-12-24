@@ -513,6 +513,21 @@ describe('Formato de las respuestas de error (integración)', () => {
         },
       },
       {
+        code: 'DEBT_PAYMENT_BEFORE_LOAN',
+        status: 409,
+        action: 'Elige la fecha del préstamo más antiguo o una posterior',
+        prepare: async () => {
+          const debt = await e.seedDebt();
+          await e.seedLoan(debt, { date: day('2026-11-10') });
+          return [
+            [
+              pending('post', `/debts/${debt}/payments`, { amount: 100000, date: '2026-11-09' }),
+              'La fecha del abono es anterior a la del préstamo más antiguo de la deuda',
+            ],
+          ];
+        },
+      },
+      {
         code: 'IDEMPOTENCY_IN_PROGRESS',
         status: 409,
         action: 'Espera un momento antes de reintentar',

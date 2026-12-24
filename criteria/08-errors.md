@@ -112,6 +112,7 @@ In the `404`, another user's data responds exactly the same as nonexistent data.
 | `DEBT_INTEREST_MISMATCH` | 409 | add a loan with a different interest | Ya tienes una deuda activa con esa persona con otro interés: no indiques el interés o envía el mismo | Deja el interés en blanco para conservar el que ya tiene la deuda |
 | `DEBT_CONCURRENT_REGISTRATION` | 409 | the database responds duplicate key when creating the debt over and over, without the active debt appearing (last resort; since 2026-12-07 a single collision is added to the created debt, CA-RF35-05) | Ya se está registrando un préstamo de esa persona: vuelve a intentarlo | Vuelve a intentarlo |
 | `DEBT_HAS_PAYMENTS` | 409 | delete the only loan of a debt with payments | No puedes eliminar el único préstamo de una deuda con abonos | — (D2; the contract proposed «Elimina primero los abonos de esa deuda») |
+| `DEBT_PAYMENT_BEFORE_LOAN` | 409 | payment dated before the oldest loan of the debt (#114, CA-RF37-43) | La fecha del abono es anterior a la del préstamo más antiguo de la deuda | Elige la fecha del préstamo más antiguo o una posterior |
 | `IDEMPOTENCY_IN_PROGRESS` | 409 | same `Idempotency-Key` with the first request unfinished | La petición ya se está procesando: espera su resultado antes de reintentar | Espera un momento antes de reintentar |
 | `IDEMPOTENCY_KEY_REUSED` | 422 | same `Idempotency-Key` with a different request | La clave Idempotency-Key ya se usó con otra petición: genera una clave nueva para una acción nueva | — |
 

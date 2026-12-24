@@ -38,6 +38,7 @@ export const ERROR_ACTIONS = {
   DEBT_PAYMENT_EXCEEDS_BALANCE: 'Abona como máximo el saldo pendiente',
   DEBT_SETTLED: 'Esta deuda ya está saldada: no necesita más abonos',
   DEBT_ALREADY_ACTIVE: 'Ya tienes otra deuda activa con esa persona: salda o elimina primero esa deuda',
+  DEBT_PAYMENT_BEFORE_LOAN: 'Elige la fecha del préstamo más antiguo o una posterior',
   OBLIGATION_ALREADY_PAID: 'Deshaz el pago antes de registrar otro',
   OBLIGATION_EXPENSE_IN_USE: 'Elige otro egreso o registra uno nuevo',
   IDEMPOTENCY_IN_PROGRESS: 'Espera un momento antes de reintentar',
