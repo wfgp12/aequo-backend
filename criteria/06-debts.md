@@ -1,6 +1,6 @@
 # Acceptance criteria — 6. Debts
 
-Status: 6.1.1 Approved (2026-11-26) · 6.1.2 Approved (2026-11-27) · 6.1.3 Approved (2026-11-28) · 6.2.1 Approved (2026-12-04)
+Status: 6.1.1 Approved (2026-11-26) · 6.1.2 Approved (2026-11-27) · 6.1.3 Approved (2026-11-28) · 6.2.1 Approved (2026-12-04) · Correction of 6.2.1 (#114) Approved (2026-12-24)
 
 ## Package 6.1.1 — Model the Debt entity (RF-34, RF-36)
 
@@ -1177,6 +1177,8 @@ User A with a session. **Base debt:** «Juan Pérez», `NO_INTEREST`, with a loa
 - **Then** the first three respond `201` and are saved at midnight UTC of that day; the others `400` with a message that starts with `date` and nothing is saved. With the future one, the payment counts in `paid` and `balance` immediately (D10 of 6.1.3)
 
 > Decision D10.
+>
+> **Change by issue #114** (see the correction at the end of this file): `2020-01-31` (before the loan) no longer responds `201` but `409` `DEBT_PAYMENT_BEFORE_LOAN` (CA-RF37-43). The other rows do not change. It also replaces the sentence of D10 (a) that says «a payment before the first loan is accepted».
 
 ### CA-RF37-12 — Optional description
 
@@ -1750,3 +1752,122 @@ What makes the case deterministic (part of the criterion):
 - **Approved criteria that change:** none; all four clarify approved criteria (CA-RF36-13, CA-RF36-14, CA-RF37-19, CA-RF34-23).
 - **Decisions:** D1 of 6.2.3 (b) and D2 of 6.2.3 (a), approved on 2026-12-08.
 - **Tests:** `src/debts/debts-reinforcement.integration.spec.ts`.
+
+---
+
+## Correction of 6.2.1 — A payment cannot be dated before the oldest loan (RF-37, issue #114)
+
+Status: **Approved** by the developer on 2026-12-24, with option (a), the recommended one, in D1 to D3 (including the change to the CA-RF37-11 test).
+
+### Scope
+
+Today `POST /debts/:debtId/payments` accepts a payment dated before the loan it pays (D10 (a) of 6.2.1).
+
+**Approved rule:** a payment whose `date` is earlier than the `date` of the **oldest loan** of that debt is rejected with `409` `DEBT_PAYMENT_BEFORE_LOAN`. The same day is allowed. The oldest loan is the one with the earliest `date`, whatever the order in which the loans were registered. Payments already saved with an earlier date are left as they are: they are listed, they count in the figures and they can be deleted as always.
+
+Out of scope: migrating or flagging the payments already saved; the balance calculation (`calculateDebtBalance` does not change); loans.
+
+**Deleting or editing loans needs no new criterion:** a loan of a debt with payments cannot be deleted (CA-RF34-39) and a loan cannot be edited or deleted from `/transactions` (CA-RF34-26, `TRANSACTION_OWNED_BY_OTHER_MODULE`), so neither can leave a payment before every loan. Only the simultaneous case is added (CA-RF37-50).
+
+### Base scenario
+
+That of 6.2.1: user A with a session, «today» is 2026-11-27 (UTC, no `X-Time-Zone`), debt of «Juan Pérez», `NO_INTEREST`, with a loan of $500.000 dated 2026-11-10. «Nothing is saved» means no new transactions nor changes to existing ones nor to the debt (including `settled`).
+
+### Decisions (approved: (a) in the three)
+
+> **D1 — Which error wins when several apply.**
+> - (a) **Recommended:** body and ids (`400`) → `DEBT_NOT_FOUND` (404) → `DEBT_SETTLED` → `DEBT_PAYMENT_BEFORE_LOAN` → `DEBT_PAYMENT_EXCEEDS_BALANCE`. A settled debt takes no payment whatever the date, so fixing the date would not help. With a wrong date, the date is fixed first and then the amount is checked.
+> - (b) Date before settled: the user corrects the date only to be told that the debt takes no payments.
+> - (c) Excess before date: the user lowers the amount and is then rejected for the date.
+
+> **D2 — `message`.** (a) **Recommended:** «La fecha del abono es anterior a la del préstamo más antiguo de la deuda». (b) Include the date of that loan in the text: more helpful, but every other `message` of the module is fixed.
+
+> **D3 — `action`.** (a) **Recommended:** «Elige la fecha del préstamo más antiguo o una posterior». (b) No `action`: the front end shows only `message`.
+
+---
+
+### CA-RF37-43 — The day before the loan is rejected
+
+- **Given** the base scenario
+- **When** A registers a payment of 100000 dated `2026-11-09` and, separately, one dated `2020-01-31`
+- **Then** both respond `409` with exactly `statusCode` 409, `error` «Conflict», `message` (D2), `code` `DEBT_PAYMENT_BEFORE_LOAN` and `action` (D3); nothing is saved
+
+> Decisions D2 and D3. **It changes** CA-RF37-11 (`2020-01-31` no longer responds `201`).
+
+### CA-RF37-44 — The same day as the loan is accepted
+
+- **Given** the base scenario
+- **When** A registers a payment of 100000 dated `2026-11-10`; and, on the debt in its initial state, one of 500000 dated `2026-11-10`
+- **Then** the first responds `201` with `paid` 100000, `balance` 400000 and `settled` `false`; the second `201` with `balance` 0 and `settled` `true`
+
+### CA-RF37-45 — With several loans, the oldest date rules
+
+- **Given** a debt of A with three loans, registered in this order: $200.000 dated 2026-11-05, $300.000 dated 2026-11-01 and $100.000 dated 2026-11-10 (the oldest by date is neither the first nor the last registered)
+- **When** A sends, each on the debt in that state: a payment of 100000 dated `2026-11-01`; one of 400000 dated `2026-11-02`; and one of 100000 dated `2026-10-31`
+- **Then** the first responds `201` with `balance` 500000; the second `201` with `balance` 200000 (only the date of the oldest loan counts: the amount is compared with the balance of the whole debt, not with what had been lent by that date); the third `409` `DEBT_PAYMENT_BEFORE_LOAN` and nothing is saved
+
+### CA-RF37-46 — Only the loans of that debt count
+
+- **Given** a debt of A with «Juan Pérez» already settled, with a loan dated 2026-01-10 and its payment; a new active debt with «Juan Pérez» with a loan of $500.000 dated 2026-11-10; another debt of A («Ana») with a loan dated 2026-01-10; and a cash advance of A (`BORROWED_MONEY` without `debtId`) dated 2026-01-10
+- **When** A registers a payment of 100000 dated `2026-11-09` on the new debt
+- **Then** it responds `409` `DEBT_PAYMENT_BEFORE_LOAN` and nothing is saved
+
+### CA-RF37-47 — It is checked against the loans the debt has at that moment
+
+- **Given** a debt of A without payments, with loans dated 2026-11-01 and 2026-11-10; and, separately, the base debt
+- **When** on the first, A deletes the 2026-11-01 loan and registers a payment dated `2026-11-05`; on the second, a payment dated `2026-11-05` is rejected, A then registers another loan from «Juan Pérez» dated 2026-11-01 and sends the same payment again
+- **Then** the first responds `409` `DEBT_PAYMENT_BEFORE_LOAN`; on the second, the retry responds `201`
+
+### CA-RF37-48 — A rejected payment changes nothing
+
+- **Given** the base scenario
+- **When** A registers a payment of 500000 (it would settle the debt) dated `2026-11-09` with `Idempotency-Key` K; and then sends it again with the same K and the date corrected to `2026-11-10`
+- **Then** the first responds `409` `DEBT_PAYMENT_BEFORE_LOAN`; no transaction is created, the stored debt keeps `settled` `false`, `GET /debts/<debt>/payments` responds `{ "items": [] }` and `GET /debts` keeps `paid` 0 and `balance` 500000. The rejected request does not consume the key: the second responds `201`, not `422`, and without the `Idempotent-Replayed` header
+
+### CA-RF37-49 — Which error wins
+
+- **Given** the base debt, a settled debt of A (loan of 500000 dated 2026-11-10 and its payment) and a debt of B with a loan dated 2026-11-10
+- **When** A sends, always dated `2026-11-09`: (1) `amount` 0 to the base debt; (2) 100000 to B's debt and to a debt that does not exist; (3) 600000 to the settled debt; (4) 600000 to the base debt; and (5) 600000 to the base debt dated `2026-11-10`
+- **Then** (1) `400` `VALIDATION_ERROR`; (2) `404` `DEBT_NOT_FOUND` (never `403`, and it does not reveal the dates of B's loans); (3) `409` `DEBT_SETTLED`; (4) `409` `DEBT_PAYMENT_BEFORE_LOAN`; (5) `409` `DEBT_PAYMENT_EXCEEDS_BALANCE`. Nothing is saved
+
+> Decision D1.
+>
+> Clarification (gate A): «settled» is that of D2 of 6.2.1 and CA-RF37-30. A debt with `settled` `false` but already paid (loan of 500000 dated 2026-11-10 and a payment of 500000 saved that way) also responds `409` `DEBT_SETTLED` to a payment dated `2026-11-09`, and nothing is saved.
+
+### CA-RF37-50 — A payment and the deletion of the oldest loan, at the same time
+
+- **Given** a debt of A without payments, with a loan of $200.000 dated 2026-11-01 and another of $500.000 dated 2026-11-10
+- **When** at the same time a payment of 100000 dated `2026-11-05` is registered and the 2026-11-01 loan is deleted, **forcing each of the two orders** (as in CA-RF37-20), each on the debt in its initial state: (a) the payment enters first and the deletion arrives while it is being handled; (b) the deletion enters first and the payment arrives while it is being handled
+- **Then** in (a) the payment responds `201` and the deletion `409` `DEBT_HAS_PAYMENTS` (both loans and the payment remain); in (b) the deletion responds `204` and the payment `409` `DEBT_PAYMENT_BEFORE_LOAN` (only the 2026-11-10 loan and no payment remain). In neither does a payment dated before every loan of its debt remain
+
+### CA-RF37-51 — The rule compares the two dates, not «today»
+
+- **Given** a debt of A with a loan of $500.000 dated 2026-11-30 (future: «today» is 2026-11-27); and, separately, the base debt with «today» at the instant 2026-11-10T03:00:00Z
+- **When** on the first, payments dated `2026-11-27` and `2026-11-30` are registered; on the second, with `X-Time-Zone: America/Bogota` (where «today» is the 9th) and without the header, a payment dated `2026-11-10` and another dated `2026-11-09` (each on the debt in its initial state)
+- **Then** on the first, `2026-11-27` responds `409` `DEBT_PAYMENT_BEFORE_LOAN` and `2026-11-30` responds `201`; on the second, with and without the header, the 10th responds `201` and the 9th `409` `DEBT_PAYMENT_BEFORE_LOAN`
+
+### CA-RF37-52 — Payments already saved with an earlier date are not touched
+
+- **Given** a debt of A with a loan of $500.000 dated 2026-11-10 and a payment of $100.000 dated 2026-11-05 saved that way in the database
+- **When** A queries `GET /debts/<debt>/payments` and `GET /debts`; registers a payment of 100000 dated `2026-11-12`; registers another dated `2026-11-05`; and deletes the old payment
+- **Then** the old payment is listed and counts (`paid` 100000, `balance` 400000); the one dated the 12th responds `201` with `balance` 300000 (the old payment does not block it); the one dated the 5th responds `409` `DEBT_PAYMENT_BEFORE_LOAN` (the old payment does not move the limit); the deletion responds `204` and the `balance` is 400000
+
+### CA-RF37-53 — The new code is in the error catalog
+
+- **Given** the error catalog and the general Swagger description (`src/common/swagger.ts`)
+- **When** they are read
+- **Then** `DEBT_PAYMENT_BEFORE_LOAN` is in the catalog with its `action` (D3) and the general description mentions it among the `409` codes
+
+> Decision D3. **It changes** CA-ERR-04 (one more row) and CA-ERR-12 (one more code).
+
+### CA-RF37-54 — The endpoint documents the new `409`
+
+- **Given** the Swagger documentation of `POST /debts/:debtId/payments`
+- **When** it is generated
+- **Then** the `409` response mentions `DEBT_PAYMENT_BEFORE_LOAN` and its `message`; the operation description mentions the code and that the same day is allowed; and the description of `date` in the body says that it cannot be earlier than the oldest loan of the debt
+
+### Index of the correction
+
+- **RF-37:** CA-RF37-43 to CA-RF37-54. Total: 12 criteria.
+- **Approved criteria that change:** CA-RF37-11 and D10 (a) of 6.2.1 (a payment before the loan is no longer accepted); CA-ERR-04 and CA-ERR-12 (new code).
+- **Tests:** `src/debts/payments-before-loan.integration.spec.ts` (CA-RF37-43 to 52) and `src/debts/debts-swagger.spec.ts` (CA-RF37-53 and 54).

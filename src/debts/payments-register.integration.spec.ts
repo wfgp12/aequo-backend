@@ -139,7 +139,7 @@ describe('POST /debts/:debtId/payments: registrar un abono (integración)', () =
     expect(e.snapshot()).toEqual(before);
   });
 
-  it.each(['2026-11-10', '2026-11-30', '2020-01-31'])(
+  it.each(['2026-11-10', '2026-11-30'])(
     'CA-RF37-11 acepta la fecha %s, la guarda a medianoche UTC y el abono cuenta de inmediato',
     async (date) => {
       const debtId = await baseDebt();

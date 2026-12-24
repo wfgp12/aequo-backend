@@ -7,6 +7,7 @@ import { AuthModule } from '../../src/auth/auth.module.js';
 import { FIREBASE_AUTH } from '../../src/auth/firebase-auth.provider.js';
 import { TokenService } from '../../src/auth/token.service.js';
 import { Category } from '../../src/categories/category.schema.js';
+import { ErrorsModule } from '../../src/common/errors.module.js';
 import { createValidationPipe } from '../../src/common/validation-pipe.js';
 import { DebtSchema } from '../../src/debts/debt.schema.js';
 import { DebtsModule } from '../../src/debts/debts.module.js';
@@ -69,6 +70,7 @@ export const MESSAGES = {
   paymentExceedsBalance: 'El abono supera el saldo de la deuda',
   debtSettled: 'La deuda ya está saldada',
   debtAlreadyActive: 'Ya tienes otra deuda activa con esa persona: no se puede reabrir esta',
+  paymentBeforeLoan: 'La fecha del abono es anterior a la del préstamo más antiguo de la deuda',
 };
 
 export const error404 = (message: string) => ({ statusCode: 404, message, error: 'Not Found' });
@@ -147,8 +149,11 @@ export interface DebtsEnvironment {
   snapshot(): unknown;
 }
 
-/** Monta una aplicación nueva antes de cada prueba y la cierra después. Devuelve el entorno (se rellena en `beforeEach`). */
-export function useDebtsEnvironment(): DebtsEnvironment {
+/**
+ * Monta una aplicación nueva antes de cada prueba y la cierra después. Devuelve el entorno (se rellena en `beforeEach`).
+ * Con `errors: true` monta además `ErrorsModule`, para afirmar `code` y `action`.
+ */
+export function useDebtsEnvironment({ errors = false } = {}): DebtsEnvironment {
   const environment = {} as DebtsEnvironment;
 
   beforeEach(async () => {
@@ -178,6 +183,7 @@ export function useDebtsEnvironment(): DebtsEnvironment {
         TransactionsModule,
         ReportsModule,
         SavingsModule,
+        ...(errors ? [ErrorsModule] : []),
       ],
     })
       .overrideProvider(getModelToken(User.name))
