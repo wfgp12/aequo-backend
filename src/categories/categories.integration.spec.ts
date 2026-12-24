@@ -218,7 +218,7 @@ describe('Categorías (integración: guard de sesión real y MongoDB simulado)',
     it('cada item trae id, name, type, isDefault, systemKey y entries, y nada interno', async () => {
       const { body } = await call('get', '/categories?type=EXPENSE');
 
-      expect(Object.keys(body.items[0]).sort()).toEqual(['entries', 'id', 'isDefault', 'name', 'systemKey', 'type']);
+      expect(Object.keys(body.items[0]).sort()).toEqual(['entries', 'id', 'isDefault', 'name', 'systemKey', 'type', 'usageCount']);
       expect(body.items[0]).toEqual({
         id: food.id,
         name: 'Alimentación',
@@ -226,6 +226,7 @@ describe('Categorías (integración: guard de sesión real y MongoDB simulado)',
         isDefault: true,
         systemKey: 'FOOD',
         entries: 0,
+        usageCount: 0,
       });
     });
 
@@ -281,6 +282,7 @@ describe('Categorías (integración: guard de sesión real y MongoDB simulado)',
         isDefault: false,
         systemKey: null,
         entries: 0,
+        usageCount: 0,
       });
       const created = categories.docs.at(-1) as Doc;
       expect(String(created.userId)).toBe(USER_ID);
@@ -365,6 +367,7 @@ describe('Categorías (integración: guard de sesión real y MongoDB simulado)',
         isDefault: false,
         systemKey: null,
         entries: 1,
+        usageCount: 1,
       });
     });
 

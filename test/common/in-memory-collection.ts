@@ -36,7 +36,9 @@ const isOperator = (expected: unknown): expected is Doc =>
   Object.keys(expected).some((key) => key.startsWith('$'));
 
 function apply(operator: string, actual: unknown, value: unknown, fold: boolean): boolean {
-  const normalize = (v: unknown) => comparable(v, fold);
+  if (operator === '$exists') return (actual !== undefined) === Boolean(value);
+  // Como MongoDB, un campo ausente es igual a `null`.
+  const normalize = (v: unknown) => comparable(v ?? null, fold);
   const left = normalize(actual) as any;
   const right = normalize(value) as any;
   switch (operator) {
@@ -73,7 +75,7 @@ function matches(record: Doc, filter: Doc = {}, fold = false): boolean {
     if (isOperator(expected)) {
       return Object.entries(expected).every(([operator, value]) => apply(operator, actual, value, fold));
     }
-    return comparable(actual, fold) === comparable(expected, fold);
+    return comparable(actual ?? null, fold) === comparable(expected ?? null, fold);
   });
 }
 

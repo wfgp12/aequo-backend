@@ -54,7 +54,7 @@ export class CategoriesService {
       userId: { $in: [null, new Types.ObjectId(userId)] },
       ...(type ? { type } : {}),
     });
-    const counts = await this.countEntries(
+    const usage = await this.countUsage(
       userId,
       categories.map((category) => category._id),
     );
@@ -65,7 +65,7 @@ export class CategoriesService {
           Number(b.isDefault) - Number(a.isDefault) ||
           a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }),
       )
-      .map((category) => ({ ...toCategorySummary(category), entries: counts.get(String(category._id)) ?? 0 }));
+      .map((category) => ({ ...toCategorySummary(category), ...usage(category._id) }));
   }
 
   async create(userId: string, dto: CreateCategoryDto): Promise<CategoryResponseDto> {
@@ -78,7 +78,7 @@ export class CategoriesService {
       isDefault: false,
       isFallback: false,
     });
-    return { ...toCategorySummary(category), entries: 0 };
+    return { ...toCategorySummary(category), entries: 0, usageCount: 0 };
   }
 
   async rename(userId: string, id: string, dto: RenameCategoryDto): Promise<CategoryResponseDto> {
@@ -86,8 +86,8 @@ export class CategoriesService {
     await this.validateFreeName(userId, category.type, dto.name, id);
     category.name = dto.name;
     await category.save();
-    const counts = await this.countEntries(userId, [category._id]);
-    return { ...toCategorySummary(category), entries: counts.get(String(category._id)) ?? 0 };
+    const usage = await this.countUsage(userId, [category._id]);
+    return { ...toCategorySummary(category), ...usage(category._id) };
   }
 
   /**
@@ -172,11 +172,24 @@ export class CategoriesService {
     }
   }
 
-  private async countEntries(userId: string, categoryIds: Types.ObjectId[]): Promise<Map<string, number>> {
-    const rows = await this.transactions.aggregate<{ _id: Types.ObjectId; total: number }>([
-      { $match: { userId: new Types.ObjectId(userId), categoryId: { $in: categoryIds } } },
-      { $group: { _id: '$categoryId', total: { $sum: 1 } } },
+  /**
+   * `entries` son los movimientos del usuario en cada categoría; `usageCount` suma además sus compras con tarjeta. Un
+   * avance tiene `transactionId` y no cuenta: su categoría la asigna el servidor, no el usuario.
+   */
+  private async countUsage(userId: string, categoryIds: Types.ObjectId[]) {
+    const match = { userId: new Types.ObjectId(userId), categoryId: { $in: categoryIds } };
+    const group = { $group: { _id: '$categoryId', total: { $sum: 1 } } };
+    type Row = { _id: Types.ObjectId; total: number };
+    const [transactions, purchases] = await Promise.all([
+      this.transactions.aggregate<Row>([{ $match: match }, group]),
+      this.purchases.aggregate<Row>([{ $match: { ...match, transactionId: null } }, group]),
     ]);
-    return new Map(rows.map((row) => [String(row._id), row.total]));
+    const totals = (rows: Row[]) => new Map(rows.map((row) => [String(row._id), row.total]));
+    const [entries, bought] = [totals(transactions), totals(purchases)];
+    return (categoryId: Types.ObjectId) => {
+      const id = String(categoryId);
+      const own = entries.get(id) ?? 0;
+      return { entries: own, usageCount: own + (bought.get(id) ?? 0) };
+    };
   }
 }

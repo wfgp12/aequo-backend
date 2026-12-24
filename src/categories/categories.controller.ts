@@ -55,6 +55,7 @@ Devuelve las categorías que el usuario puede usar al registrar un movimiento: l
 - Las generales (\`isDefault: true\`) las define el administrador de la plataforma: no tienen dueño y no se pueden editar ni eliminar. Las personalizadas son solo del usuario; nunca se ven las de otros.
 - Cada item trae \`systemKey\`: la clave estable de las generales (\`FOOD\`, \`TRANSPORT\`, \`HOME\`, \`HEALTH\`, \`SALARY\`, \`OTHER_EXPENSES\`, \`OTHER_INCOME\`) para que el cliente traduzca el nombre según el idioma del dispositivo; \`name\` queda como respaldo. En las personalizadas vale \`null\`.
 - Cada item trae \`entries\`: cuántas transacciones **del usuario** usan esa categoría. En las generales cuenta solo las del propio usuario.
+- Cada item trae además \`usageCount\`: \`entries\` más las compras con tarjeta del usuario en esa categoría (sin avances en efectivo). El orden de la respuesta no depende de él: para mostrar primero las más usadas, el cliente ordena por \`usageCount\`.
 - Orden: primero por tipo (\`EXPENSE\` antes que \`INCOME\`), dentro de cada tipo las generales antes que las personalizadas y luego por nombre, sin distinguir mayúsculas ni tildes.
 - El filtro opcional \`type\` devuelve solo las de un tipo, por ejemplo para el paso de categoría de "Registrar egreso".
 - No hay paginación: un usuario tiene pocas categorías.
@@ -96,7 +97,7 @@ Crea una categoría personalizada del usuario, indicando su nombre y su tipo (in
 - **No se duplica por error:** envía un header \`Idempotency-Key\` (UUID) por acción del usuario; si la petición se repite con la misma clave, se devuelve la misma respuesta de la primera vez en lugar de crear otra categoría.
 `.trim(),
   })
-  @ApiCreatedResponse({ type: CategoryResponseDto, description: 'Categoría creada, con `entries` en 0.' })
+  @ApiCreatedResponse({ type: CategoryResponseDto, description: 'Categoría creada, con `entries` y `usageCount` en 0.' })
   @ApiBadRequestResponse({
     type: ValidationErrorDto,
     description:

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { FixedObligation, FixedObligationSchema } from '../budgets/fixed-obligation.schema.js';
+import { CreditPurchase, CreditPurchaseSchema } from '../cards/credit-purchase.schema.js';
 import { CategoriesModule } from '../categories/categories.module.js';
 import { IdempotencyModule } from '../idempotency/idempotency.module.js';
 import { Transaction, TransactionSchema } from './transaction.schema.js';
@@ -14,6 +15,7 @@ import { TransactionsService } from './transactions.service.js';
     MongooseModule.forFeature([
       { name: Transaction.name, schema: TransactionSchema },
       { name: FixedObligation.name, schema: FixedObligationSchema },
+      { name: CreditPurchase.name, schema: CreditPurchaseSchema },
     ]),
     CategoriesModule,
     IdempotencyModule,

@@ -20,7 +20,7 @@ This file is separate from `02-transactions.md` so as not to collide with the se
 
 - **Given** a user with a session
 - **When** they send `POST /categories` with `name` "Mascotas" and `type` `EXPENSE`
-- **Then** it responds 201 with exactly `id`, `name`, `type`, `isDefault` `false`, `systemKey` `null` and `entries` `0`; the category is stored under the session's user and with `isFallback` `false`
+- **Then** it responds 201 with exactly `id`, `name`, `type`, `isDefault` `false`, `systemKey` `null`, `entries` `0` and `usageCount` `0` (issue #117, `11-usage-data.md`); the category is stored under the session's user and with `isFallback` `false`
 
 #### CA-RF10-02 — Leading and trailing spaces are trimmed
 
@@ -76,7 +76,7 @@ This file is separate from `02-transactions.md` so as not to collide with the se
 
 - **Given** general categories, own categories and categories of another user
 - **When** they query `GET /categories`
-- **Then** it responds 200 with `items` that include the general and own categories, none from another user; each item carries exactly `id`, `name`, `type`, `isDefault`, `systemKey` (stable system key, `null` on custom categories; ADR-0019) and `entries`
+- **Then** it responds 200 with `items` that include the general and own categories, none from another user; each item carries exactly `id`, `name`, `type`, `isDefault`, `systemKey` (stable system key, `null` on custom categories; ADR-0019), `entries` and `usageCount` (issue #117, `11-usage-data.md`)
 
 #### CA-RF10-09 — Listing order
 
