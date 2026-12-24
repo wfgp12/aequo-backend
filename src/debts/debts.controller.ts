@@ -151,7 +151,7 @@ Elimina un préstamo propio de una deuda propia. **Requiere sesión:** header \`
   @ApiConflictResponse({
     type: ConflictErrorDto,
     description:
-      'La deuda ya está saldada (`La deuda ya está saldada`, `DEBT_SETTLED`) o el abono dejaría el saldo por debajo de −0,5 (`El abono supera el saldo de la deuda`, `DEBT_PAYMENT_EXCEEDS_BALANCE`). No se guarda nada.',
+      'La deuda ya está saldada (`La deuda ya está saldada`, `DEBT_SETTLED`), la fecha es anterior a la del préstamo más antiguo (`La fecha del abono es anterior a la del préstamo más antiguo de la deuda`, `DEBT_PAYMENT_BEFORE_LOAN`) o el abono dejaría el saldo por debajo de −0,5 (`El abono supera el saldo de la deuda`, `DEBT_PAYMENT_EXCEEDS_BALANCE`). No se guarda nada.',
   })
   @Idempotent()
   @ApiTimeZone()
@@ -174,7 +174,11 @@ Registra un pago a una deuda propia (RF-37, CU-20). **Requiere sesión:** header
 - Sea \`s\` el saldo que deja el abono. Si \`−0,5 ≤ s < 0,5\` la deuda queda \`settled\` (el \`balance\` de la respuesta no se redondea ni se ajusta el abono). Es lo que la pantalla muestra como $0 al redondear al peso; con el −0,5 incluido, una deuda con saldo \`x,5\` se cierra con pesos enteros. Estas comparaciones usan \`s\` redondeado a millonésimas de peso (absorbe el ruido de la coma flotante); lo devuelto no se redondea.
 - Si \`s ≥ 0,5\` la deuda sigue activa.
 - Si \`s < −0,5\` el abono se rechaza (\`409\` \`DEBT_PAYMENT_EXCEEDS_BALANCE\`): no se guarda nada.
-- Abonar a una deuda \`settled\`, o cuyo saldo actual ya es menor que 0,5, responde \`409\` \`DEBT_SETTLED\`. El orden de las comprobaciones es: cuerpo (\`400\`), deuda (\`404\`), saldada (\`409\`), exceso (\`409\`).
+- Abonar a una deuda \`settled\`, o cuyo saldo actual ya es menor que 0,5, responde \`409\` \`DEBT_SETTLED\`. El orden de las comprobaciones es: cuerpo (\`400\`), deuda (\`404\`), saldada (\`409\`), fecha (\`409\`), exceso (\`409\`).
+
+**Fecha del abono**
+- No puede ser anterior a la \`date\` del préstamo más antiguo de la deuda (por fecha, no por orden de registro): responde \`409\` \`DEBT_PAYMENT_BEFORE_LOAN\` y no se guarda nada. El mismo día se permite.
+- Los abonos anteriores ya guardados no cambian: se listan, cuentan y se pueden eliminar.
 
 **Otras reglas**
 - **No hay edición de abonos:** uno mal registrado se elimina (\`DELETE /debts/:debtId/payments/:paymentId\`) y se registra de nuevo.

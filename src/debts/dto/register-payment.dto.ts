@@ -25,7 +25,7 @@ export class RegisterPaymentDto {
     format: 'date',
     example: '2026-11-15',
     description:
-      'Día en que se hizo el abono, `YYYY-MM-DD` real, sin hora ni zona horaria; pasado o futuro. Resta del balance del mes de esta fecha y cuenta en el saldo de inmediato, aunque sea futura.',
+      'Día en que se hizo el abono, `YYYY-MM-DD` real, sin hora ni zona horaria; pasado o futuro, pero no puede ser anterior a la del préstamo más antiguo de la deuda (el mismo día se permite). Resta del balance del mes de esta fecha y cuenta en el saldo de inmediato, aunque sea futura.',
   })
   @CalendarDate('date')
   date: string;
