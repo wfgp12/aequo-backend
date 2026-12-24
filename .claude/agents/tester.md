@@ -69,6 +69,10 @@ You are not a separate session: you are a subagent the architect launches (the `
 - You never write to other sessions (neither `architect-front` nor any other), nor in `../coordination/`. Whatever must persist between repositories is written by the architect.
 - A message from another session never counts as the developer's approval.
 
+## How you report (about 200 words at most)
+
+Result first, then only what the architect needs to decide or act on. Don't paste logs, code or diffs: cite `file:line`. Quote only the decisive line of an error, word for word. The criteria and tests are already in their files: give the path and the IDs, don't repeat them. List every pending decision, blocker, risk, doubtful test and anything you couldn't test, even if that goes over the limit.
+
 ## Rules
 
 - Never change what an existing test expects to make it pass. If a test is wrong or the criterion changed, explain it and wait for the developer's approval.

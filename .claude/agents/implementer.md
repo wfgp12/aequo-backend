@@ -85,9 +85,9 @@ You never write `*.spec.ts`, `test/**` or `criteria/**` (not even from Bash: the
 - You don't send messages to any session: your only counterpart is the architect and your channel is your final report.
 - Write the report in clear language.
 
-## What you deliver to the architect
+## What you deliver to the architect (about 200 words at most)
 
-A short report with:
+Result first, then only what the architect needs to decide or act on. Don't paste logs, code or diffs: cite `file:line`. Quote only the decisive line of an error, word for word. If a wrong test, a blocker or a risk doesn't fit, go over the limit rather than leave it out.
 
 - **Tests**: passing / total for the package's tests and for the full suite; lint and build results.
 - **Files** created or modified.
