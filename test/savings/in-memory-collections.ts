@@ -22,9 +22,11 @@ type Key = (value: unknown) => string;
 
 /** `find` castea los ids como Mongoose: un string de id y un ObjectId iguales coinciden. */
 export const flexibleKey: Key = (value) =>
-  value instanceof Date ? String(value.getTime()) : String(value);
+  value instanceof Date ? String(value.getTime()) : String(value ?? null);
 /** `aggregate` no castea nada, como MongoDB: un string no coincide con un ObjectId. */
 const strictKey: Key = (value) => {
+  // Como MongoDB, un campo ausente es igual a `null`.
+  if (value === undefined) return strictKey(null);
   if (value instanceof Date) return `date:${value.getTime()}`;
   if (value instanceof ObjectId) return `id:${value.toString()}`;
   return `${typeof value}:${String(value)}`;
@@ -47,6 +49,7 @@ export function matches(doc: Doc, condition: Doc, key: Key): boolean {
       const comparable = (v: unknown) => (v instanceof Date ? v.getTime() : v);
       const left = comparable(value) as any;
       const right = comparable(reference) as any;
+      if (operator === '$exists') return (value !== undefined) === Boolean(reference);
       if (operator === '$in')
         return (reference as unknown[]).some((r) => key(r) === key(value));
       if (operator === '$nin')
