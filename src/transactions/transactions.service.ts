@@ -5,14 +5,16 @@ import type { CategoryDocument } from '../categories/category.schema.js';
 import { CategoriesService, toCategorySummary } from '../categories/categories.service.js';
 import { runReleasingExpense } from '../budgets/expense-release.js';
 import { FixedObligation } from '../budgets/fixed-obligation.schema.js';
+import { CreditPurchase } from '../cards/credit-purchase.schema.js';
 import { withCode } from '../common/error-catalog.js';
 import { decodeCursor, encodeCursor } from './cursor.js';
 import type { CreateTransactionDto } from './dto/create-transaction.dto.js';
+import type { LastPaymentMethodResponseDto } from './dto/last-payment-method-response.dto.js';
 import { DEFAULT_LIMIT, type ListTransactionsQueryDto } from './dto/list-transactions-query.dto.js';
 import type { TransactionResponseDto } from './dto/transaction-response.dto.js';
 import type { TransactionsPageResponseDto } from './dto/transactions-page-response.dto.js';
 import type { UpdateTransactionDto } from './dto/update-transaction.dto.js';
-import { FlowType, TransactionType } from './transaction.enums.js';
+import { FlowType, PaymentMethod, TransactionType } from './transaction.enums.js';
 import { Transaction, type TransactionDocument } from './transaction.schema.js';
 
 /** Las fechas se guardan a medianoche UTC del día indicado, así que un día YYYY-MM-DD se compara tal cual. */
@@ -45,8 +47,31 @@ export class TransactionsService {
   constructor(
     @InjectModel(Transaction.name) private readonly transactions: Model<Transaction>,
     @InjectModel(FixedObligation.name) private readonly obligations: Model<FixedObligation>,
+    @InjectModel(CreditPurchase.name) private readonly purchases: Model<CreditPurchase>,
     @Inject(CategoriesService) private readonly categories: CategoriesService,
   ) {}
+
+  /**
+   * Con qué pagó el usuario la última vez, según cuándo lo registró (no la fecha del movimiento). Cuentan los movimientos
+   * ordinarios no generados por un ingreso recurrente y, en los egresos, las compras con tarjeta; un avance tiene
+   * `transactionId` y no cuenta.
+   */
+  async lastPaymentMethod(userId: string, type: TransactionType): Promise<LastPaymentMethodResponseDto> {
+    const owner = new Types.ObjectId(userId);
+    // ponytail: ordena por createdAt sin índice propio; son los registros de una persona. Índice {userId, createdAt} si se nota.
+    const [transaction, purchase] = await Promise.all([
+      this.transactions
+        .findOne({ userId: owner, type, flowType: FlowType.REGULAR, recurringIncomeId: null })
+        .sort({ createdAt: -1 }),
+      type === TransactionType.EXPENSE
+        ? this.purchases.findOne({ userId: owner, transactionId: null }).sort({ createdAt: -1 })
+        : null,
+    ]);
+    if (purchase && (!transaction || purchase.createdAt > transaction.createdAt)) {
+      return { paymentMethod: PaymentMethod.CREDIT_CARD, cardId: String(purchase.cardId) };
+    }
+    return { paymentMethod: transaction?.paymentMethod ?? null, cardId: null };
+  }
 
   /**
    * Registra una transacción ordinaria del usuario. La categoría debe existir, ser general o del usuario y ser del

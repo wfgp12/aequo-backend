@@ -22,6 +22,8 @@ import {
   ValidationErrorDto,
 } from '../common/dto/error-response.dto.js';
 import { CreateTransactionDto } from './dto/create-transaction.dto.js';
+import { LastPaymentMethodQueryDto } from './dto/last-payment-method-query.dto.js';
+import { LastPaymentMethodResponseDto } from './dto/last-payment-method-response.dto.js';
 import { ListTransactionsQueryDto } from './dto/list-transactions-query.dto.js';
 import { TransactionIdParamDto } from './dto/transaction-id-param.dto.js';
 import { TransactionResponseDto } from './dto/transaction-response.dto.js';
@@ -75,6 +77,40 @@ Devuelve las transacciones del usuario dueño de la sesión, de la más reciente
     @Query() query: ListTransactionsQueryDto,
   ): Promise<TransactionsPageResponseDto> {
     return this.transactions.list(userId, query);
+  }
+
+  @Get('last-payment-method')
+  @ApiOperation({
+    summary: 'Último método de pago usado',
+    description: `
+Dice con qué pagó (o recibió) el usuario la última vez, para destacarlo al registrar un movimiento. **Requiere sesión:** header \`Authorization: Bearer <accessToken>\`.
+
+**Reglas a tener en cuenta**
+- \`type\` es obligatorio (\`INCOME\` o \`EXPENSE\`) y cada uno se calcula por separado.
+- "Última vez" es el registro **creado** más recientemente, no el de fecha más reciente. Editarlo no lo vuelve más reciente; al eliminarlo manda el anterior.
+- Cuentan los movimientos ordinarios (\`flowType: REGULAR\`) y, en \`EXPENSE\`, las compras con tarjeta, que responden \`CREDIT_CARD\` con su \`cardId\`.
+- No cuentan préstamos, abonos, pagos de tarjeta, avances ni lo que genera un ingreso recurrente.
+- Sin registros responde \`200\` con los dos campos en \`null\`. No se guarda nada: se calcula al consultar.
+`.trim(),
+  })
+  @ApiOkResponse({ type: LastPaymentMethodResponseDto, description: 'El método y, si fue con tarjeta, cuál.' })
+  @ApiBadRequestResponse({
+    type: ValidationErrorDto,
+    description: 'Falta `type`, no es `INCOME` ni `EXPENSE`, o se envió un parámetro desconocido. `message` es un arreglo.',
+  })
+  @ApiUnauthorizedResponse({
+    type: InvalidSessionErrorDto,
+    description: 'Falta el token, es inválido, está vencido o manipulado.',
+  })
+  @ApiInternalServerErrorResponse({
+    type: InternalErrorDto,
+    description: 'Fallo inesperado, por ejemplo MongoDB no disponible. Reintentar más tarde.',
+  })
+  lastPaymentMethod(
+    @CurrentUser() userId: string,
+    @Query() { type }: LastPaymentMethodQueryDto,
+  ): Promise<LastPaymentMethodResponseDto> {
+    return this.transactions.lastPaymentMethod(userId, type);
   }
 
   @Post()

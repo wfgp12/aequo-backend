@@ -52,4 +52,13 @@ export class CategoryResponseDto extends CategorySummaryDto {
       'Cantidad de transacciones del usuario autenticado que usan esta categoría. En una categoría general cuenta solo las del propio usuario.',
   })
   entries: number;
+
+  @ApiProperty({
+    type: Number,
+    minimum: 0,
+    description:
+      'Veces que el usuario autenticado ha usado la categoría: sus movimientos más sus compras con tarjeta, de cualquier fecha, sin avances en efectivo. Sirve para ordenar las categorías al registrar: de mayor a menor y, en empate, en el orden recibido.',
+    example: 5,
+  })
+  usageCount: number;
 }
