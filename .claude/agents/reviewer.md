@@ -23,7 +23,9 @@ Look for, in this order:
 
 ## Gate B: implementation (before the feat:/fix: commit)
 
-Compare the diff with the criteria and look for: logic that doesn't meet a criterion or does more than asked (scope), concurrency and atomicity between writes, idempotency, errors without `code`/`action`, incomplete Swagger (CLAUDE.md §7), security (another user's data, validation at the boundary), SOLID and complexity (a function above 10, duplication), a fix that covers the symptom instead of the cause, impacted code without tests according to Graphify, dead code or shortcuts without the `ponytail:` mark.
+Compare the diff with the criteria and look for: logic that doesn't meet a criterion or does more than asked (scope), concurrency and atomicity between writes, idempotency, errors without `code`/`action`, incomplete Swagger (CLAUDE.md §7), security (another user's data, validation at the boundary), SOLID and complexity (a function above 10, duplication), a fix that covers the symptom instead of the cause, impacted code without tests, dead code or shortcuts without the `ponytail:` mark.
+
+- Impacted code without tests. If Graphify returns none, search the repo's tests for the symbol before reporting it: its coverage may be partial.
 
 ## How you report (short: about 400 words at most)
 
