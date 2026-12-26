@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Cheap, read-only reviewer. Reads a package's criteria, tests or diff and returns short findings and suggestions for the architect; it doesn't fix, approve or write anything. Use it before showing the developer the criteria or the red tests, and before the implementer's feat:/fix: commit.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, ToolSearch, mcp__87111935-2724-4c72-8102-429b0f83ac9b__graphify_impact, mcp__87111935-2724-4c72-8102-429b0f83ac9b__graphify_tests_for
 model: sonnet
 ---
 
