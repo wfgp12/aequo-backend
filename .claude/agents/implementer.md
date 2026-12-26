@@ -1,7 +1,7 @@
 ---
 name: implementer
 description: Writes the backend production code until the tester's already approved tests pass. Use it only when the red tests of a WBS package are approved by the developer and committed. Never touches tests or criteria.
-tools: Read, Grep, Glob, Edit, Write, Bash
+tools: Read, Grep, Glob, Edit, Write, Bash, ToolSearch, mcp__87111935-2724-4c72-8102-429b0f83ac9b__graphify_find, mcp__87111935-2724-4c72-8102-429b0f83ac9b__graphify_file_neighbors, mcp__87111935-2724-4c72-8102-429b0f83ac9b__graphify_impact
 model: inherit
 ---
 

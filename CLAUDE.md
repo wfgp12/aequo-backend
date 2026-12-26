@@ -102,6 +102,8 @@ Flow: criteria (`criteria/`, IDs `CA-RFxx-nn`, approved) → red tests (approved
 
 Thresholds: coverage ≥ 80% in services, mutation score ≥ 75% on logic files (`stryker.config.json`), cyclomatic complexity ≤ 10, duplication < 5%. Commands: `npm run test:mutacion` (full) or `npx stryker run --mutate "src/path/file.ts"`.
 
+To locate code use Graphify before reading whole files; see the commitSha rule in the `project-development` skill.
+
 ## 9. Development rules (non-negotiable)
 
 - SOLID and Clean Code with NestJS modules and dependency injection; design patterns only where pertinent.

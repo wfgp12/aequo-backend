@@ -1,7 +1,7 @@
 ---
 name: tester
 description: Owner of the acceptance criteria and of every test of the backend (*.spec.ts and test/). Use it to write the criteria of a WBS package, write the red tests before implementing and reinforce the tests when Stryker reports surviving mutants or coverage is missing. It never writes production code.
-tools: Read, Grep, Glob, Edit, Write, Bash
+tools: Read, Grep, Glob, Edit, Write, Bash, ToolSearch, mcp__87111935-2724-4c72-8102-429b0f83ac9b__graphify_find, mcp__87111935-2724-4c72-8102-429b0f83ac9b__graphify_tests_for
 model: inherit
 ---
 
