@@ -6,7 +6,7 @@ import { useIncomesEnvironment } from '../../test/incomes/incomes-harness.js';
 // Issue #117 (RF-50): `usageCount` en las categorías = movimientos + compras con tarjeta del usuario, sin avances.
 // Criterios CA-RF50-01 a 11 (`criteria/11-usage-data.md`).
 const { ObjectId } = mongoose.Types;
-const KEYS = ['entries', 'id', 'isDefault', 'name', 'systemKey', 'type', 'usageCount'];
+const KEYS = ['entries', 'icon', 'id', 'isDefault', 'name', 'systemKey', 'type', 'usageCount'];
 
 describe('GET /categories: cuántas veces usa el usuario cada categoría', () => {
   const e = usePurchasesEnvironment();
@@ -170,7 +170,7 @@ describe('GET /categories: cuántas veces usa el usuario cada categoría', () =>
     });
     const listed = await e.listTransactions();
 
-    const embedded = ['id', 'isDefault', 'name', 'systemKey', 'type'];
+    const embedded = ['icon', 'id', 'isDefault', 'name', 'systemKey', 'type'];
     expect(created.status).toBe(201);
     expect(Object.keys(created.body.category).sort()).toEqual(embedded);
     expect(Object.keys(listed.body.items[0].category).sort()).toEqual(embedded);

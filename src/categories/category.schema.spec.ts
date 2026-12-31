@@ -8,12 +8,12 @@ describe('Esquema de Categoría', () => {
   const fieldsWithErrors = (data: Record<string, unknown>) =>
     Object.keys(new CategoryModel(data).validateSync()?.errors ?? {});
 
-  it('guarda el dueño, el nombre, el tipo, las dos marcas de categoría general y la clave del sistema, y nada más', () => {
+  it('guarda el dueño, el nombre, el tipo, las dos marcas de categoría general, la clave del sistema y el icono, y nada más', () => {
     const fields = Object.keys(CategorySchema.paths).filter(
       (field) => !['_id', '__v', 'createdAt', 'updatedAt'].includes(field),
     );
 
-    expect(fields.sort()).toEqual(['isDefault', 'isFallback', 'name', 'systemKey', 'type', 'userId']);
+    expect(fields.sort()).toEqual(['icon', 'isDefault', 'isFallback', 'name', 'systemKey', 'type', 'userId']);
   });
 
   it.each(Object.values(TransactionType))('acepta una categoría de tipo %s', (type) => {
@@ -38,6 +38,16 @@ describe('Esquema de Categoría', () => {
       expect(fieldsWithErrors({ name: 'Mascotas', type: 'EXPENSE', userId: owner })).toEqual([]);
       expect(fieldsWithErrors({ name: 'Mascotas', type: 'EXPENSE', userId: 'no-es-un-id' })).toEqual(['userId']);
     });
+  });
+
+  it('CA-RF52-23 el icono es TAG por defecto y solo admite las claves de la lista', () => {
+    const keys = ['TAG', 'FOOD', 'TRANSPORT', 'HOME', 'HEALTH', 'SALARY', 'OTHER_EXPENSES', 'OTHER_INCOME'];
+    keys.push('PET', 'GIFT', 'EDUCATION', 'TRAVEL', 'CLOTHING', 'PHONE', 'LEISURE');
+    const data = { name: 'Mascotas', type: 'EXPENSE' };
+
+    expect(new CategoryModel(data).get('icon')).toBe('TAG');
+    for (const icon of keys) expect(fieldsWithErrors({ ...data, icon }), icon).toEqual([]);
+    expect(fieldsWithErrors({ ...data, icon: 'UNICORN' })).toEqual(['icon']);
   });
 
   describe('nombre', () => {

@@ -76,6 +76,10 @@ class InMemoryCategories {
     this.docs = this.docs.filter((doc) => String(doc._id) !== String(_id));
   }
 
+  // El arranque completa el icono de las generales (CA-RF52-19); aquí no se comprueba.
+  async updateOne() {}
+  async updateMany() {}
+
   // La siembra del arranque consulta cuántas generales hay; con las de prueba, no siembra nada.
   async countDocuments() {
     return this.docs.filter((doc) => doc.isDefault).length;
@@ -215,16 +219,17 @@ describe('Categorías (integración: guard de sesión real y MongoDB simulado)',
       ]);
     });
 
-    it('cada item trae id, name, type, isDefault, systemKey y entries, y nada interno', async () => {
+    it('cada item trae id, name, type, isDefault, systemKey, icon y entries, y nada interno', async () => {
       const { body } = await call('get', '/categories?type=EXPENSE');
 
-      expect(Object.keys(body.items[0]).sort()).toEqual(['entries', 'id', 'isDefault', 'name', 'systemKey', 'type', 'usageCount']);
+      expect(Object.keys(body.items[0]).sort()).toEqual(['entries', 'icon', 'id', 'isDefault', 'name', 'systemKey', 'type', 'usageCount']);
       expect(body.items[0]).toEqual({
         id: food.id,
         name: 'Alimentación',
         type: 'EXPENSE',
         isDefault: true,
         systemKey: 'FOOD',
+        icon: 'TAG',
         entries: 0,
         usageCount: 0,
       });
@@ -281,6 +286,7 @@ describe('Categorías (integración: guard de sesión real y MongoDB simulado)',
         type: 'EXPENSE',
         isDefault: false,
         systemKey: null,
+        icon: 'TAG',
         entries: 0,
         usageCount: 0,
       });
@@ -366,6 +372,7 @@ describe('Categorías (integración: guard de sesión real y MongoDB simulado)',
         type: 'EXPENSE',
         isDefault: false,
         systemKey: null,
+        icon: 'TAG',
         entries: 1,
         usageCount: 1,
       });

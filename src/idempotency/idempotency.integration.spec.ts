@@ -114,6 +114,8 @@ describe('Deduplicación de peticiones con Idempotency-Key (integración: guard 
       .useValue({
         findById: async (id: string) => (id === generalCategory.id ? generalCategory : null),
         countDocuments: async () => 1,
+        updateOne: async () => ({}),
+        updateMany: async () => ({}),
       })
       .overrideProvider(FIREBASE_AUTH)
       .useValue({})
