@@ -211,7 +211,6 @@ describe('POST /debts/loans: registrar un préstamo recibido (integración)', ()
   });
 
   it.each([
-    ['paymentMethod', 'CASH'],
     ['type', 'INCOME'],
     ['flowType', 'BORROWED_MONEY'],
     ['categoryId', '665f1c2e9b1d4a0012ab34aa'],

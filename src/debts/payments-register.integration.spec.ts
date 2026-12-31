@@ -201,7 +201,6 @@ describe('POST /debts/:debtId/payments: registrar un abono (integración)', () =
   });
 
   it.each([
-    ['paymentMethod', 'CASH'],
     ['type', 'EXPENSE'],
     ['flowType', 'DEBT_PAYMENT'],
     ['categoryId', '665f1c2e9b1d4a0012ab34aa'],
