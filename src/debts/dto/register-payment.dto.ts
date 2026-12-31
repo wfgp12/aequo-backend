@@ -3,10 +3,12 @@ import { IsNumber, IsPositive, Max, ValidateIf } from 'class-validator';
 import { PURCHASE_DESCRIPTION_MAX, PurchaseDescription } from '../../cards/dto/create-purchase.dto.js';
 import { CalendarDate } from '../../common/validators.js';
 import { MAX_AMOUNT } from '../../transactions/dto/create-transaction.dto.js';
+import { PaymentMethod } from '../../transactions/transaction.enums.js';
+import { DebtPaymentMethod } from './register-loan.dto.js';
 
 export const DEFAULT_PAYMENT_DESCRIPTION = 'Abono a deuda';
 
-/** Cuerpo de `POST /debts/:debtId/payments`. El tipo, la clasificación, el método de pago y la deuda los fija el servidor. */
+/** Cuerpo de `POST /debts/:debtId/payments`. El tipo, la clasificación y la deuda los fija el servidor. */
 export class RegisterPaymentDto {
   @ApiProperty({
     type: Number,
@@ -39,4 +41,7 @@ export class RegisterPaymentDto {
   @ValidateIf((_dto, value) => value !== undefined)
   @PurchaseDescription()
   description?: string;
+
+  @DebtPaymentMethod()
+  paymentMethod?: PaymentMethod;
 }

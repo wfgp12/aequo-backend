@@ -1,7 +1,9 @@
+import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsEnum,
+  IsIn,
   IsNotEmpty,
   IsNumber,
   isNumber,
@@ -17,10 +19,25 @@ import { PURCHASE_DESCRIPTION_MAX, PurchaseDescription } from '../../cards/dto/c
 import { trim } from '../../categories/dto/create-category.dto.js';
 import { CalendarDate } from '../../common/validators.js';
 import { MAX_AMOUNT } from '../../transactions/dto/create-transaction.dto.js';
+import { PaymentMethod, TRANSACTION_PAYMENT_METHODS } from '../../transactions/transaction.enums.js';
 import { InterestType } from '../debt.enums.js';
 import { CREDITOR_MAX, VALID_VALUE } from '../debt.schema.js';
 
 export const DEFAULT_LOAN_DESCRIPTION = 'Préstamo recibido';
+
+/** `paymentMethod` de un préstamo o un abono; sin él, el servicio guarda `CASH`. */
+export const DebtPaymentMethod = () =>
+  applyDecorators(
+    ApiPropertyOptional({
+      enum: TRANSACTION_PAYMENT_METHODS,
+      default: PaymentMethod.CASH,
+      example: 'TRANSFER',
+      description:
+        'Cómo se movió el dinero: `CASH`, `DEBIT` o `TRANSFER`. Opcional: sin él es `CASH`. `CREDIT_CARD` y `null` se rechazan. No cambia ningún cálculo.',
+    }),
+    ValidateIf((_dto, value) => value !== undefined),
+    IsIn(TRANSACTION_PAYMENT_METHODS, { message: 'paymentMethod debe ser CASH, DEBIT o TRANSFER' }),
+  );
 
 /**
  * El valor del interés según el tipo, con lo omitido como `NO_INTEREST` y 0. Se valida aquí (y no solo en el esquema)
@@ -35,7 +52,7 @@ function isValidInterest(value: unknown, args?: ValidationArguments): boolean {
   );
 }
 
-/** Cuerpo de `POST /debts/loans`. El tipo de movimiento, la clasificación y el método de pago los fija el servidor. */
+/** Cuerpo de `POST /debts/loans`. El tipo de movimiento y la clasificación los fija el servidor. */
 export class RegisterLoanDto {
   @ApiProperty({
     type: String,
@@ -106,4 +123,7 @@ export class RegisterLoanDto {
     },
   })
   interestValue?: number;
+
+  @DebtPaymentMethod()
+  paymentMethod?: PaymentMethod;
 }

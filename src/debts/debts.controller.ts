@@ -58,12 +58,12 @@ Registra dinero que le prestaron al usuario (RF-34, RF-35, RF-36, CU-19). **Requ
 - El \`amount\` del préstamo nunca incluye intereses.
 
 **Qué se guarda y qué efectos tiene**
-- El préstamo es una transacción \`INCOME\`, \`flowType\` \`BORROWED_MONEY\`, \`paymentMethod\` \`CASH\`, sin categoría y con el \`debtId\`. \`loan.id\` es el id de esa transacción.
+- El préstamo es una transacción \`INCOME\`, \`flowType\` \`BORROWED_MONEY\`, \`paymentMethod\` el enviado (\`CASH\` si se omite), sin categoría y con el \`debtId\`. \`loan.id\` es el id de esa transacción.
 - Aumenta \`borrowedMoney\` y \`availableMoney\` en \`GET /reports/period\` del mes de su \`date\`, **sin** contar como ingreso propio, balance, gasto por categoría ni ahorro.
 - Se ve en \`GET /transactions\`, pero allí no se edita ni se elimina (\`409\`).
 
 **Otras reglas**
-- Los campos que fija el servidor (\`type\`, \`flowType\`, \`paymentMethod\`, \`categoryId\`, \`debtId\`, \`userId\`, \`settled\`) o cualquier otro desconocido responden \`400\`.
+- Los campos que fija el servidor (\`type\`, \`flowType\`, \`categoryId\`, \`debtId\`, \`userId\`, \`settled\`) o cualquier otro desconocido responden \`400\`.
 - **No se duplica por error:** envía \`Idempotency-Key\`; con la misma clave se devuelve la respuesta de la primera vez con \`Idempotent-Replayed: true\`.
 - Si falla el guardado responde \`500\` y no queda una deuda a medias.
 `.trim(),
@@ -161,7 +161,7 @@ Elimina un préstamo propio de una deuda propia. **Requiere sesión:** header \`
 Registra un pago a una deuda propia (RF-37, CU-20). **Requiere sesión:** header \`Authorization: Bearer <accessToken>\`. El abono es de la **deuda**, no de un préstamo en particular.
 
 **Qué se guarda y qué efectos tiene**
-- El abono es una transacción \`EXPENSE\`, \`flowType\` \`DEBT_PAYMENT\`, \`paymentMethod\` \`CASH\`, sin categoría y con el \`debtId\`. \`payment.id\` es el id de esa transacción.
+- El abono es una transacción \`EXPENSE\`, \`flowType\` \`DEBT_PAYMENT\`, \`paymentMethod\` el enviado (\`CASH\` si se omite), sin categoría y con el \`debtId\`. \`payment.id\` es el id de esa transacción.
 - **Resta del balance** del mes de su \`date\` (\`debtPayments\` en \`GET /reports/period\`) y de \`availableMoney\`, pero **no** cuenta como egreso propio ni como gasto por categoría (ADR-014).
 - Se ve en \`GET /transactions\`, pero allí no se edita ni se elimina (\`409\`).
 - La deuda no guarda lo abonado: el saldo se calcula al consultar.
@@ -182,7 +182,7 @@ Registra un pago a una deuda propia (RF-37, CU-20). **Requiere sesión:** header
 
 **Otras reglas**
 - **No hay edición de abonos:** uno mal registrado se elimina (\`DELETE /debts/:debtId/payments/:paymentId\`) y se registra de nuevo.
-- Los campos que fija el servidor (\`type\`, \`flowType\`, \`paymentMethod\`, \`categoryId\`, \`debtId\`, \`userId\`, \`settled\`) o cualquier otro desconocido responden \`400\`.
+- Los campos que fija el servidor (\`type\`, \`flowType\`, \`categoryId\`, \`debtId\`, \`userId\`, \`settled\`) o cualquier otro desconocido responden \`400\`.
 - Deuda de otro usuario o inexistente: \`404\`, nunca \`403\`.
 - **No se duplica por error:** envía \`Idempotency-Key\`; con la misma clave se devuelve la respuesta de la primera vez con \`Idempotent-Replayed: true\`.
 - Dos abonos simultáneos a la misma deuda se atienden uno tras otro, así que no pasan juntos del saldo. Si falla el guardado responde \`500\` y no queda un abono a medias.
