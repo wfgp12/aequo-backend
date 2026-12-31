@@ -14,10 +14,10 @@ import { withCode } from '../common/error-catalog.js';
 import { RecurringIncome } from '../incomes/recurring-income.schema.js';
 import type { TransactionType } from '../transactions/transaction.enums.js';
 import { Transaction } from '../transactions/transaction.schema.js';
-import { Category, type CategoryDocument } from './category.schema.js';
+import { CATEGORY_ICONS, Category, type CategoryDocument } from './category.schema.js';
 import type { CategoryResponseDto, CategorySummaryDto } from './dto/category-response.dto.js';
 import type { CreateCategoryDto } from './dto/create-category.dto.js';
-import type { RenameCategoryDto } from './dto/rename-category.dto.js';
+import type { UpdateCategoryDto } from './dto/update-category.dto.js';
 
 /** Para comparar nombres sin distinguir mayúsculas ni tildes: "Alimentación" y "alimentacion" son el mismo. */
 const normalize = (text: string) =>
@@ -34,6 +34,8 @@ export function toCategorySummary(category: CategoryDocument): CategorySummaryDt
     type: category.type,
     isDefault: category.isDefault,
     systemKey: category.systemKey ?? null,
+    // El administrador escribe en la base a mano: lo que no esté en la lista sale como TAG.
+    icon: CATEGORY_ICONS.find((icon) => icon === category.icon) ?? 'TAG',
   };
 }
 
@@ -77,15 +79,22 @@ export class CategoriesService {
       type: dto.type,
       isDefault: false,
       isFallback: false,
+      icon: dto.icon ?? 'TAG',
     });
     return { ...toCategorySummary(category), entries: 0, usageCount: 0 };
   }
 
-  async rename(userId: string, id: string, dto: RenameCategoryDto): Promise<CategoryResponseDto> {
+  async update(userId: string, id: string, { name, icon }: UpdateCategoryDto): Promise<CategoryResponseDto> {
     const category = await this.findOwned(userId, id, 'modificar');
-    await this.validateFreeName(userId, category.type, dto.name, id);
-    category.name = dto.name;
-    await category.save();
+    if (name !== undefined) {
+      await this.validateFreeName(userId, category.type, name, id);
+      category.name = name;
+    }
+    if (icon !== undefined) {
+      category.icon = icon;
+    }
+    // Solo lo modificado: un icono inválido ya guardado no debe impedir renombrar.
+    await category.save({ validateModifiedOnly: true });
     const usage = await this.countUsage(userId, [category._id]);
     return { ...toCategorySummary(category), ...usage(category._id) };
   }

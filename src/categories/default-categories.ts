@@ -1,12 +1,13 @@
 import { TransactionType } from '../transactions/transaction.enums.js';
+import type { CategoryIcon } from './category.schema.js';
 
 export interface DefaultCategory {
   name: string;
   type: TransactionType;
   /** La general a la que se reasignan los movimientos de una categoría eliminada (una por tipo). */
   isFallback?: boolean;
-  /** Clave estable para que el cliente traduzca el nombre (ADR-0019). */
-  systemKey: string;
+  /** Clave estable para que el cliente traduzca el nombre (ADR-0019). También es su icono inicial. */
+  systemKey: CategoryIcon;
 }
 
 /**
