@@ -1,6 +1,6 @@
 # Acceptance criteria — 6. Debts
 
-Status: 6.1.1 Approved (2026-11-26) · 6.1.2 Approved (2026-11-27) · 6.1.3 Approved (2026-11-28) · 6.2.1 Approved (2026-12-04) · Correction of 6.2.1 (#114) Approved (2026-12-24)
+Status: 6.1.1 Approved (2026-11-26) · 6.1.2 Approved (2026-11-27) · 6.1.3 Approved (2026-11-28) · 6.2.1 Approved (2026-12-04) · Correction of 6.2.1 (#114) Approved (2026-12-24) · Payment method (#127) Approved (2026-12-31)
 
 ## Package 6.1.1 — Model the Debt entity (RF-34, RF-36)
 
@@ -1871,3 +1871,81 @@ That of 6.2.1: user A with a session, «today» is 2026-11-27 (UTC, no `X-Time-Z
 - **RF-37:** CA-RF37-43 to CA-RF37-54. Total: 12 criteria.
 - **Approved criteria that change:** CA-RF37-11 and D10 (a) of 6.2.1 (a payment before the loan is no longer accepted); CA-ERR-04 and CA-ERR-12 (new code).
 - **Tests:** `src/debts/payments-before-loan.integration.spec.ts` (CA-RF37-43 to 52) and `src/debts/debts-swagger.spec.ts` (CA-RF37-53 and 54).
+
+---
+
+## Medio de pago en préstamos y abonos (RF-34, RF-37, RF-38, issue #127)
+
+Estado: Aprobado por el desarrollador el 2026-12-31, con sus enmiendas.
+
+Fuente: `coordination/contracts/deudas.md`, sección «medio de pago en préstamos y abonos» (acordada). Sin migración: lo ya registrado queda `CASH`. No cambian los avances en efectivo (siguen `CASH` y no admiten `paymentMethod`, CA-RF28-13) ni ningún cálculo.
+
+Escenario base: el de 6.2.1 (deuda «Juan Pérez» sin interés, préstamo de 500000 del 2026-11-10; abono base de 100000 del 2026-11-15). «No se guarda nada» incluye deudas y transacciones.
+
+### CA-RF34-41 — El préstamo guarda el medio de pago enviado, o `CASH` si se omite
+
+- **Dado** A sin deudas
+- **Cuando** registra préstamos en `POST /debts/loans` con `paymentMethod` `CASH`, `DEBIT`, `TRANSFER` y sin el campo
+- **Entonces** cada uno responde 201 con `loan.paymentMethod` igual al enviado (`CASH` sin el campo) y su transacción guarda ese mismo valor
+
+### CA-RF34-42 — Un medio de pago no admitido en el préstamo es 400
+
+- **Dado** A sin deudas
+- **Cuando** envía el préstamo base con `paymentMethod` `CREDIT_CARD`, `null`, vacío, `CHEQUE`, `cash`, `5` o `["CASH"]`
+- **Entonces** cada uno responde 400 con `code` `VALIDATION_ERROR` y un mensaje que empieza por `paymentMethod`, y no se guarda nada
+
+### CA-RF34-43 — El medio de pago del préstamo cuenta para la `Idempotency-Key`
+
+- **Dado** el préstamo base registrado con `DEBIT` y la clave K
+- **Cuando** se repite con K y el mismo cuerpo, y luego con K y `TRANSFER`
+- **Entonces** la repetición devuelve la misma respuesta (`loan.paymentMethod` `DEBIT`, `Idempotent-Replayed: true`); la de `TRANSFER` responde 422; queda un solo préstamo, con `DEBIT`
+
+### CA-RF37-55 — El abono guarda el medio de pago enviado, o `CASH` si se omite
+
+- **Dado** el escenario base
+- **Cuando** A registra abonos con `paymentMethod` `CASH`, `DEBIT`, `TRANSFER` y sin el campo
+- **Entonces** cada uno responde 201 con `payment.paymentMethod` igual al enviado (`CASH` sin el campo) y su transacción guarda ese mismo valor
+
+### CA-RF37-56 — Un medio de pago no admitido en el abono es 400
+
+- **Dado** el escenario base
+- **Cuando** A envía el abono base con `paymentMethod` `CREDIT_CARD`, `null`, vacío, `CHEQUE`, `cash`, `5` o `["CASH"]`
+- **Entonces** cada uno responde 400 con `code` `VALIDATION_ERROR` y un mensaje que empieza por `paymentMethod`, y no se guarda nada
+
+### CA-RF37-57 — El medio de pago del abono cuenta para la `Idempotency-Key`
+
+- **Dado** el abono base registrado con `DEBIT` y la clave K
+- **Cuando** se repite con K y el mismo cuerpo, y luego con K y `TRANSFER`
+- **Entonces** la repetición devuelve la misma respuesta (`payment.paymentMethod` `DEBIT`, `Idempotent-Replayed: true`); la de `TRANSFER` responde 422; queda un solo abono, con `DEBIT`
+
+### CA-RF38-13 — Los listados devuelven el medio de pago de cada movimiento
+
+- **Dado** una deuda de A con un préstamo y un abono guardados en la base con `CASH` (como los anteriores a este cambio), y además un préstamo `TRANSFER` y un abono `DEBIT` registrados por la API
+- **Cuando** A consulta `GET /debts` y `GET /debts/:debtId/payments`
+- **Entonces** cada préstamo y cada abono trae su propio `paymentMethod`: `CASH` los guardados antes, `TRANSFER` y `DEBIT` los nuevos
+
+### CA-RF34-44 — El medio de pago no cambia ningún cálculo
+
+- **Dado** en noviembre de 2026 un ingreso ordinario de 3000000 y un egreso ordinario de 500000, ambos `CASH`
+- **Cuando** A registra después un préstamo de 500000 `TRANSFER` y un abono de 100000 `DEBIT`
+- **Entonces** `GET /reports/period?month=2026-11` trae `income` 3000000, `expenses` 500000, `borrowedMoney` 500000, `debtPayments` 100000, `balance` 2400000 y `availableMoney` 2900000; `GET /debts` trae `borrowed` 500000, `paid` 100000, `balance` 400000 y `totalOwed` 400000; y `GET /transactions/last-payment-method` sigue respondiendo `CASH` para `INCOME` y para `EXPENSE` (CA-RF51-06)
+
+### CA-RF34-45 — Swagger documenta el medio de pago
+
+- **Dado** el documento de la API
+- **Cuando** se revisan `POST /debts/loans`, `POST /debts/:debtId/payments`, `GET /debts` y `GET /debts/:debtId/payments`
+- **Entonces** en los dos cuerpos `paymentMethod` es opcional, con descripción, ejemplo y exactamente `CASH`, `DEBIT` y `TRANSFER`; y en el `loan` y el `payment` de las respuestas aparece con descripción y ejemplo
+
+### Enmiendas a lo aprobado
+
+Aprobar esta sección aprueba estas enmiendas; lo demás de cada criterio y prueba queda igual.
+
+| Criterio o prueba | Qué cambia |
+|---|---|
+| D3 de 6.1.2 y D3 de 6.2.1 | `paymentMethod` pasa a ser opcional en el cuerpo (`CASH`, `DEBIT`, `TRANSFER`), con `CASH` por defecto también en el abono |
+| CA-RF34-14, CA-RF34-23, CA-RF37-01, CA-RF38-09 | el `loan` y el `payment` traen además `paymentMethod`. Prueba: `LOAN_KEYS` (y por él `PAYMENT_KEYS`) en `test/debts/debts-harness.ts` |
+| CA-RF34-15, CA-RF37-02 | `CASH` es el valor cuando no se envía (las pruebas no cambian) |
+| CA-RF34-22 | `paymentMethod` sale de los campos que no se envían; se quita su fila en `loans-register.integration.spec.ts` |
+| CA-RF37-13 | igual; se quita su fila en `payments-register.integration.spec.ts` |
+| CA-RF34-33 | `debts-swagger.spec.ts`: el cuerpo del préstamo pasa de seis a siete campos |
+| CA-RF37-27 | `debts-swagger.spec.ts`: el cuerpo del abono pasa de tres a cuatro campos |

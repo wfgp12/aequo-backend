@@ -65,6 +65,7 @@ function toLoanResponse(loan: TransactionDocument): LoanResponseDto {
     amount: loan.amount,
     date: loan.date.toISOString().slice(0, 10),
     description: loan.description,
+    paymentMethod: loan.paymentMethod,
     createdAt: loan.createdAt.toISOString(),
   };
 }
@@ -171,7 +172,7 @@ export class DebtsService {
         type: TransactionType.INCOME,
         amount: dto.amount,
         date: toDate(dto.date),
-        paymentMethod: PaymentMethod.CASH,
+        paymentMethod: dto.paymentMethod ?? PaymentMethod.CASH,
         description: dto.description ?? DEFAULT_LOAN_DESCRIPTION,
         flowType: FlowType.BORROWED_MONEY,
         debtId: debt._id,
@@ -280,7 +281,7 @@ export class DebtsService {
       type: TransactionType.EXPENSE,
       amount: dto.amount,
       date,
-      paymentMethod: PaymentMethod.CASH,
+      paymentMethod: dto.paymentMethod ?? PaymentMethod.CASH,
       description: dto.description ?? DEFAULT_PAYMENT_DESCRIPTION,
       flowType: FlowType.DEBT_PAYMENT,
       debtId: debt._id,

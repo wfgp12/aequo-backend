@@ -1,5 +1,14 @@
-import { ApiProperty } from '@nestjs/swagger';
+import type { Type } from '@nestjs/common';
+import { ApiExtraModels, ApiProperty, type ApiPropertyOptions, getSchemaPath } from '@nestjs/swagger';
+import { PaymentMethod, TRANSACTION_PAYMENT_METHODS } from '../../transactions/transaction.enums.js';
 import { InterestType } from '../debt.enums.js';
+
+/**
+ * Propiedad que apunta a otro DTO con un `$ref` directo y su descripción. Con `type` y `description` Swagger envuelve
+ * el `$ref` en `allOf` y la prueba de las deudas no lo resuelve; los tipos de `ApiProperty` no admiten `$ref`.
+ */
+export const reference = (dto: Type, description: string) =>
+  ({ $ref: getSchemaPath(dto), description }) as unknown as ApiPropertyOptions;
 
 export class DebtResponseDto {
   @ApiProperty({ type: String, example: '66a0b3c4d5e6f70012ab3601', description: 'Id de la deuda.' })
@@ -62,6 +71,13 @@ export class LoanResponseDto {
   description: string;
 
   @ApiProperty({
+    enum: TRANSACTION_PAYMENT_METHODS,
+    example: 'CASH',
+    description: 'Cómo se movió el dinero: `CASH`, `DEBIT` o `TRANSFER`.',
+  })
+  paymentMethod: PaymentMethod;
+
+  @ApiProperty({
     type: String,
     format: 'date-time',
     example: '2026-11-27T15:00:00.000Z',
@@ -70,6 +86,7 @@ export class LoanResponseDto {
   createdAt: string;
 }
 
+@ApiExtraModels(LoanResponseDto)
 export class LoanRegisteredResponseDto {
   @ApiProperty({
     type: Boolean,
@@ -81,7 +98,7 @@ export class LoanRegisteredResponseDto {
   @ApiProperty({ type: DebtResponseDto, description: 'La deuda que recibió el préstamo.' })
   debt: DebtResponseDto;
 
-  @ApiProperty({ type: LoanResponseDto, description: 'El préstamo registrado.' })
+  @ApiProperty(reference(LoanResponseDto, 'El préstamo registrado.'))
   loan: LoanResponseDto;
 }
 

@@ -57,7 +57,7 @@ describe('Swagger de las deudas y los préstamos', () => {
     expect(label?.description?.trim()).toBeTruthy();
   });
 
-  it('CA-RF34-33 el POST documenta Idempotency-Key y los seis campos del cuerpo', () => {
+  it('CA-RF34-33 el POST documenta Idempotency-Key y los siete campos del cuerpo', () => {
     const op = operation('post', '/debts/loans') as (Operation & { requestBody?: any }) | undefined;
 
     expect(op?.parameters?.some((p) => p.in === 'header' && p.name === 'Idempotency-Key')).toBe(true);
@@ -72,6 +72,7 @@ describe('Swagger de las deudas y los préstamos', () => {
       'description',
       'interestType',
       'interestValue',
+      'paymentMethod',
     ]);
   });
 
@@ -133,13 +134,13 @@ describe('Swagger de las deudas y los préstamos', () => {
     expect(Object.keys(op?.responses ?? {})).toEqual(expect.arrayContaining([...codes]));
   });
 
-  it('CA-RF37-27 el POST documenta Idempotency-Key, X-Time-Zone y los tres campos del cuerpo', () => {
+  it('CA-RF37-27 el POST documenta Idempotency-Key, X-Time-Zone y los cuatro campos del cuerpo', () => {
     const op = operation('post', PAYMENTS_PATH) as (Operation & { requestBody?: any }) | undefined;
 
     expect(hasHeader(op, 'Idempotency-Key')).toBe(true);
     expect(hasHeader(op, 'X-Time-Zone')).toBe(true);
     const schema = resolver(op?.requestBody?.content?.['application/json']?.schema);
-    expect(Object.keys(schema?.properties ?? {}).sort()).toEqual(['amount', 'date', 'description']);
+    expect(Object.keys(schema?.properties ?? {}).sort()).toEqual(['amount', 'date', 'description', 'paymentMethod']);
     for (const field of ['amount', 'date', 'description']) documented(schema?.properties?.[field], field);
   });
 
@@ -218,6 +219,33 @@ describe('Swagger de las deudas y los préstamos', () => {
 
     expect(date?.description).toMatch(/anterior/i);
     expect(date?.description).toMatch(/préstamo más antiguo/i);
+  });
+
+  // Issue #127: medio de pago en préstamos y abonos.
+  const bodySchema = (route: string) =>
+    resolver((operation('post', route) as any)?.requestBody?.content?.['application/json']?.schema);
+
+  it.each(['/debts/loans', PAYMENTS_PATH])(
+    'CA-RF34-45 el cuerpo de POST %s documenta paymentMethod opcional con sus tres valores',
+    (route) => {
+      const schema = bodySchema(route);
+      const field = schema?.properties?.paymentMethod;
+
+      documented(field, 'paymentMethod');
+      expect([...(field?.enum ?? resolver(field?.allOf?.[0])?.enum ?? [])].sort()).toEqual(['CASH', 'DEBIT', 'TRANSFER']);
+      expect(schema?.required ?? []).not.toContain('paymentMethod');
+    },
+  );
+
+  it.each([
+    ['POST /debts/loans (loan)', 'post', '/debts/loans', '201', (s: any) => s?.properties?.loan],
+    ['GET /debts (loans)', 'get', '/debts', '200', (s: any) => resolver(s?.properties?.items?.items)?.properties?.loans?.items],
+    ['POST de abonos (payment)', 'post', PAYMENTS_PATH, '201', (s: any) => s?.properties?.payment],
+    ['GET de abonos (items)', 'get', PAYMENTS_PATH, '200', (s: any) => s?.properties?.items?.items],
+  ] as const)('CA-RF34-45 la respuesta de %s documenta paymentMethod', (_label, method, route, code, pick) => {
+    const schema = schemaOf((operation(method, route) as any)?.responses[code]);
+
+    documented(resolver(pick(schema))?.properties?.paymentMethod, 'paymentMethod');
   });
 
   it('CA-RF34-16 el resumen del periodo documenta availableMoney', () => {

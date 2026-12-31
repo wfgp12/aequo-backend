@@ -78,7 +78,7 @@ export const error409 = (message: string) => ({ statusCode: 409, message, error:
 
 export const DEBT_KEYS = ['createdAt', 'creditor', 'id', 'interestType', 'interestValue', 'settled'];
 export const LISTED_DEBT_KEYS = [...DEBT_KEYS, 'balance', 'borrowed', 'interest', 'loans', 'paid'].sort();
-export const LOAN_KEYS = ['amount', 'createdAt', 'date', 'description', 'id'];
+export const LOAN_KEYS = ['amount', 'createdAt', 'date', 'description', 'id', 'paymentMethod'];
 /** Un abono tiene las mismas propiedades que un préstamo. */
 export const PAYMENT_KEYS = LOAN_KEYS;
 /** La deuda de la respuesta de un abono: las de siempre más las cifras, sin `loans`. */
@@ -133,6 +133,8 @@ export interface DebtsEnvironment {
   /** `GET /savings/progress?<query>`. */
   progress(query: string): request.Test;
   listTransactions(): request.Test;
+  /** `GET /transactions/last-payment-method?type=<type>`. */
+  lastPaymentMethod(type: 'INCOME' | 'EXPENSE'): request.Test;
   editTransaction(id: string, body: unknown): request.Test;
   deleteTransaction(id: string): request.Test;
   /** Inserta una deuda directo en la base y devuelve su id. Las fechas de creación van en orden de siembra. */
@@ -277,6 +279,7 @@ export function useDebtsEnvironment({ errors = false } = {}): DebtsEnvironment {
       categoriesReport: (query: string) => send('get', `/reports/categories?${query}`),
       progress: (query: string) => send('get', `/savings/progress?${query}`),
       listTransactions: () => send('get', '/transactions'),
+      lastPaymentMethod: (type: 'INCOME' | 'EXPENSE') => send('get', `/transactions/last-payment-method?type=${type}`),
       editTransaction: (id: string, body: unknown) => send('patch', `/transactions/${id}`, body),
       deleteTransaction: (id: string) => send('delete', `/transactions/${id}`),
       seedDebt: async (data: Doc = {}, userId = USER_ID) => {
