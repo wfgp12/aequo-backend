@@ -6,6 +6,26 @@ const ObjectId = MongooseSchema.Types.ObjectId;
 
 export const CATEGORY_NAME_MAX_LENGTH = 40;
 
+/** Claves de icono admitidas; el dibujo de cada una vive en el frontend. */
+export const CATEGORY_ICONS = [
+  'TAG',
+  'FOOD',
+  'TRANSPORT',
+  'HOME',
+  'HEALTH',
+  'SALARY',
+  'OTHER_EXPENSES',
+  'OTHER_INCOME',
+  'PET',
+  'GIFT',
+  'EDUCATION',
+  'TRAVEL',
+  'CLOTHING',
+  'PHONE',
+  'LEISURE',
+] as const;
+export type CategoryIcon = (typeof CATEGORY_ICONS)[number];
+
 /**
  * Entidad anémica: solo datos. Hay dos clases de categoría (ADR-002):
  * - **Generales del sistema**: `userId` null y `isDefault` true. Las define el administrador de la
@@ -44,6 +64,10 @@ export class Category {
    */
   @Prop({ type: String, default: null })
   systemKey: string | null;
+
+  /** Icono elegido por el usuario en las suyas y por el administrador (en la base) en las generales. */
+  @Prop({ type: String, enum: [...CATEGORY_ICONS], default: 'TAG' })
+  icon: CategoryIcon;
 
   // Los agrega Mongoose por `timestamps: true`; no son @Prop.
   createdAt: Date;

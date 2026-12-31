@@ -287,6 +287,10 @@ export class InMemoryCategories {
     );
   }
 
+  // El arranque completa el icono de las generales (CA-RF52-19); aquí no se comprueba.
+  async updateOne() {}
+  async updateMany() {}
+
   async countDocuments() {
     return this.docs.filter((doc) => doc.isDefault).length;
   }

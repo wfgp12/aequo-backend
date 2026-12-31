@@ -28,7 +28,7 @@ import { CategoryIdParamDto } from './dto/category-id-param.dto.js';
 import { CategoryResponseDto } from './dto/category-response.dto.js';
 import { CreateCategoryDto } from './dto/create-category.dto.js';
 import { ListCategoriesQueryDto } from './dto/list-categories-query.dto.js';
-import { RenameCategoryDto } from './dto/rename-category.dto.js';
+import { UpdateCategoryDto } from './dto/update-category.dto.js';
 
 const SESSION = {
   type: InvalidSessionErrorDto,
@@ -54,6 +54,7 @@ Devuelve las categorías que el usuario puede usar al registrar un movimiento: l
 **Reglas a tener en cuenta**
 - Las generales (\`isDefault: true\`) las define el administrador de la plataforma: no tienen dueño y no se pueden editar ni eliminar. Las personalizadas son solo del usuario; nunca se ven las de otros.
 - Cada item trae \`systemKey\`: la clave estable de las generales (\`FOOD\`, \`TRANSPORT\`, \`HOME\`, \`HEALTH\`, \`SALARY\`, \`OTHER_EXPENSES\`, \`OTHER_INCOME\`) para que el cliente traduzca el nombre según el idioma del dispositivo; \`name\` queda como respaldo. En las personalizadas vale \`null\`.
+- Cada item trae \`icon\`: la clave de su icono, siempre una de la lista (\`TAG\` si no hay otra).
 - Cada item trae \`entries\`: cuántas transacciones **del usuario** usan esa categoría. En las generales cuenta solo las del propio usuario.
 - Cada item trae además \`usageCount\`: \`entries\` más las compras con tarjeta del usuario en esa categoría (sin avances en efectivo). El orden de la respuesta no depende de él: para mostrar primero las más usadas, el cliente ordena por \`usageCount\`.
 - Orden: primero por tipo (\`EXPENSE\` antes que \`INCOME\`), dentro de cada tipo las generales antes que las personalizadas y luego por nombre, sin distinguir mayúsculas ni tildes.
@@ -93,7 +94,8 @@ Crea una categoría personalizada del usuario, indicando su nombre y su tipo (in
 - La categoría queda a nombre del usuario del JWT, nunca como general del sistema. Su \`systemKey\` es siempre \`null\`.
 - El nombre va de 1 a 40 caracteres (se recortan los espacios de los extremos) y no puede repetir el de otra categoría **del mismo tipo** que el usuario ya tenga o que sea general, sin distinguir mayúsculas ni tildes: si lo repite responde \`409\`. Un ingreso y un egreso sí pueden llamarse igual.
 - El tipo no se puede cambiar después.
-- El cuerpo debe contener solo \`name\` y \`type\`; un campo de más (por ejemplo \`systemKey\`) responde \`400\`.
+- El \`icon\` es opcional; sin él queda \`TAG\`.
+- El cuerpo admite solo \`name\`, \`type\` e \`icon\`; un campo de más (por ejemplo \`systemKey\`) responde \`400\`.
 - **No se duplica por error:** envía un header \`Idempotency-Key\` (UUID) por acción del usuario; si la petición se repite con la misma clave, se devuelve la misma respuesta de la primera vez en lugar de crear otra categoría.
 `.trim(),
   })
@@ -101,7 +103,7 @@ Crea una categoría personalizada del usuario, indicando su nombre y su tipo (in
   @ApiBadRequestResponse({
     type: ValidationErrorDto,
     description:
-      'Falta `name` o `type`, el nombre está vacío o pasa de 40 caracteres, el tipo no es válido o hay un campo desconocido.',
+      'Falta `name` o `type`, el nombre está vacío o pasa de 40 caracteres, el tipo o el icono no son válidos o hay un campo desconocido.',
   })
   @ApiUnauthorizedResponse(SESSION)
   @ApiConflictResponse({ type: ConflictErrorDto, description: 'Ya existe una categoría del mismo tipo con ese nombre.' })
@@ -112,21 +114,22 @@ Crea una categoría personalizada del usuario, indicando su nombre y su tipo (in
 
   @Patch(':id')
   @ApiOperation({
-    summary: 'Renombrar una categoría personalizada',
+    summary: 'Editar el nombre o el icono de una categoría personalizada',
     description: `
-Cambia el nombre de una categoría personalizada del usuario. **Requiere sesión:** header \`Authorization: Bearer <accessToken>\`.
+Cambia el nombre, el icono o ambos de una categoría personalizada del usuario. **Requiere sesión:** header \`Authorization: Bearer <accessToken>\`.
 
 **Reglas a tener en cuenta**
-- Solo se puede cambiar el \`name\`; el tipo es fijo y un campo de más responde \`400\`.
+- Se puede cambiar \`name\` e \`icon\`; debe llegar al menos uno. El tipo es fijo y un campo de más responde \`400\`.
 - Las categorías generales no se pueden modificar (\`403\`). Una categoría que no existe o es de **otro usuario** responde \`404\` con el mismo mensaje, para no revelar qué ids existen.
-- El nuevo nombre sigue la misma regla que al crear: no puede coincidir con otra categoría del mismo tipo (\`409\`). Cambiar solo mayúsculas o tildes del propio nombre está permitido.
-- Los movimientos de la categoría no cambian: siguen apuntando a ella con su nombre nuevo.
+- El nombre solo se valida cuando llega. El nuevo nombre sigue la misma regla que al crear: no puede coincidir con otra categoría del mismo tipo (\`409\`). Cambiar solo mayúsculas o tildes del propio nombre está permitido.
+- Los movimientos de la categoría no cambian: siguen apuntando a ella con sus datos nuevos.
 `.trim(),
   })
-  @ApiOkResponse({ type: CategoryResponseDto, description: 'Categoría con su nombre ya actualizado.' })
+  @ApiOkResponse({ type: CategoryResponseDto, description: 'Categoría ya actualizada.' })
   @ApiBadRequestResponse({
     type: ValidationErrorDto,
-    description: 'El id no es válido, el nombre está vacío o pasa de 40 caracteres, o hay un campo desconocido.',
+    description:
+      'El id no es válido, no llega ni `name` ni `icon`, el nombre está vacío o pasa de 40 caracteres, el icono no es de la lista o hay un campo desconocido.',
   })
   @ApiUnauthorizedResponse(SESSION)
   @ApiForbiddenResponse({
@@ -136,12 +139,12 @@ Cambia el nombre de una categoría personalizada del usuario. **Requiere sesión
   @ApiNotFoundResponse({ type: ResourceNotFoundErrorDto, description: 'La categoría no existe o es de otro usuario.' })
   @ApiConflictResponse({ type: ConflictErrorDto, description: 'Ya existe otra categoría del mismo tipo con ese nombre.' })
   @ApiInternalServerErrorResponse(INTERNAL)
-  rename(
+  update(
     @CurrentUser() userId: string,
     @Param() { id }: CategoryIdParamDto,
-    @Body() dto: RenameCategoryDto,
+    @Body() dto: UpdateCategoryDto,
   ): Promise<CategoryResponseDto> {
-    return this.categories.rename(userId, id, dto);
+    return this.categories.update(userId, id, dto);
   }
 
   @Delete(':id')

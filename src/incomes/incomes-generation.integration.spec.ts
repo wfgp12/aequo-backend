@@ -83,6 +83,7 @@ describe('Ingresos recurrentes: generación mensual (integración)', () => {
       type: 'INCOME',
       isDefault: true,
       systemKey: 'SALARY',
+      icon: 'TAG',
     });
     expect(listed.find((item) => item.id === items[0].id)).toEqual(items[0]);
   });

@@ -52,6 +52,10 @@ class InMemoryCategories {
     return this.docs.find((doc) => doc.id === id) ?? null;
   }
 
+  // El arranque completa el icono de las generales (CA-RF52-19); aquí no se comprueba.
+  async updateOne() {}
+  async updateMany() {}
+
   // La siembra del arranque consulta cuántas generales hay; con estas, no siembra nada.
   async countDocuments() {
     return this.docs.filter((doc) => doc.isDefault).length;
@@ -140,7 +144,7 @@ describe('POST /transactions (integración: guard de sesión real y MongoDB simu
         amount: 45000,
         date: '2026-10-20',
         categoryId: CATEGORY_ID,
-        category: { id: CATEGORY_ID, name: 'Alimentación', type: 'EXPENSE', isDefault: true, systemKey: 'FOOD' },
+        category: { id: CATEGORY_ID, name: 'Alimentación', type: 'EXPENSE', isDefault: true, systemKey: 'FOOD', icon: 'TAG' },
         paymentMethod: 'CASH',
         description: 'Mercado de la semana',
         flowType: 'REGULAR',
@@ -169,6 +173,7 @@ describe('POST /transactions (integración: guard de sesión real y MongoDB simu
         type: 'EXPENSE',
         isDefault: false,
         systemKey: null,
+        icon: 'TAG',
       });
     });
 

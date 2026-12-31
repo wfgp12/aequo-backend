@@ -194,8 +194,8 @@ class HydratedDoc {
     return this.toObject();
   }
 
-  save(): Promise<HydratedDoc> {
-    return this.collection.persist(this);
+  save(options?: { validateModifiedOnly?: boolean }): Promise<HydratedDoc> {
+    return this.collection.persist(this, options);
   }
 
   deleteOne() {
@@ -316,11 +316,12 @@ export class InMemoryCollection {
     return this.hydrate(record);
   }
 
-  async persist(doc: HydratedDoc): Promise<HydratedDoc> {
+  async persist(doc: HydratedDoc, options: { validateModifiedOnly?: boolean } = {}): Promise<HydratedDoc> {
     await this.turn('update');
     this.checkWrite();
     const instance = new this.model(doc.toObject());
-    await instance.validate();
+    const modified = () => this.fields.filter((field) => comparable(doc[field]) !== comparable(doc.original[field]));
+    await instance.validate(options.validateModifiedOnly ? modified() : undefined);
     const record = this.records.find((r) => String(r._id) === String(doc._id));
     if (!record) throw new Error('El documento ya no existe');
     const changes: Doc = instance.toObject();

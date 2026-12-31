@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { TransactionType } from '../../transactions/transaction.enums.js';
+import { CATEGORY_ICONS, type CategoryIcon } from '../category.schema.js';
 
 /** Lo mínimo de una categoría: lo que va dentro de cada transacción para mostrar su nombre sin otra petición. */
 export class CategorySummaryDto {
@@ -41,6 +42,13 @@ export class CategorySummaryDto {
       'Clave estable de las generales del sistema (FOOD, TRANSPORT, HOME, HEALTH, SALARY, OTHER_EXPENSES, OTHER_INCOME) para que el cliente traduzca el nombre según el idioma del dispositivo. null en las categorías personalizadas.',
   })
   systemKey: string | null;
+
+  @ApiProperty({
+    enum: [...CATEGORY_ICONS],
+    example: 'FOOD',
+    description: 'Clave del icono; siempre una de la lista. El dibujo de cada clave vive en el cliente.',
+  })
+  icon: CategoryIcon;
 }
 
 export class CategoryResponseDto extends CategorySummaryDto {
