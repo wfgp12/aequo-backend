@@ -1,5 +1,6 @@
 {
   "crossSessionInbound": "accept",
+  "attribution": { "commit": "", "pr": "", "sessionUrl": false },
   "hooks": {
     "PreToolUse": [
       {
@@ -100,7 +101,11 @@
       "Bash(git push origin :qa*)",
       "Bash(git branch -D main*)",
       "Bash(git branch -D develop*)",
-      "Bash(git branch -D qa*)"
+      "Bash(git branch -D qa*)",
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(!.env.example)",
+      "Read(!.env.qa)"
     ]
   }
 }
