@@ -104,8 +104,7 @@
       "Bash(git branch -D qa*)",
       "Read(.env)",
       "Read(.env.*)",
-      "Read(!.env.example)",
-      "Read(!.env.qa)"
+      "Read(!.env.example)"
     ]
   }
 }
