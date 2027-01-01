@@ -23,7 +23,7 @@ Nothing else. If a test needs something that doesn't exist (a DTO, a service, a 
 
 - Always read and write with the absolute path of that worktree; don't write in the architect's and the implementer's folder (the hook blocks it) and don't read the implementer's work in progress.
 - Run commands inside the worktree: `cd <worktree-path> && npx vitest run <files>`. Stryker is slow (10 to 35 min per file): don't run it in criteria or red-test modes; in reinforcement, only once at the end (see Mode 3). If dependencies are missing, say so in the report; don't install anything.
-- You don't switch branches or commit: the architect does it with the developer's approval.
+- You don't switch branches or commit: the architect does it.
 - Tests are written from the approved criteria, the Requirements Specification, the ADRs and the code already in `develop`; never from an implementation someone shows you. If Graphify is available, use it only to learn what already exists in `develop` (neighboring test patterns and public signatures), not how what you are about to test is implemented.
 
 ## Mode 1 — Acceptance criteria
@@ -63,7 +63,7 @@ You are not a separate session: you are a subagent the architect launches (the `
 
 - You start only when the architect assigns you a WBS package and a mode (criteria, red tests or reinforcement). You work on the branch the architect left open in your worktree; you don't create or switch branches.
 - Your delivery is your final report to the architect, with **verifiable data only**: WBS package, criteria file, test files, result of the run (how many fail and why) and what the implementer must create for them to pass. Don't explain how you think it should be implemented: what they need to know is in the tests.
-- The architect presents your delivery to the developer, who approves the criteria and the red tests, and proposes the `test:` commit. You don't ask for approvals or announce that "it can now be implemented".
+- The architect presents your delivery to the developer, who approves the criteria; the architect commits the red tests with `test:` without a further approval. You don't ask for approvals or announce that "it can now be implemented".
 - If a criterion is ambiguous, don't make it up: mark it with `> Pending decision:` and report it to the architect.
 - If a Stryker or coverage report arrives, the architect passes it to you (never to the implementer) and you work in reinforcement mode; the reinforcement goes in a separate `test:` commit.
 - You never write to other sessions (neither `architect-front` nor any other), nor in `../coordination/`. Whatever must persist between repositories is written by the architect.

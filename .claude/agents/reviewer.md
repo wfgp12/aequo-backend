@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Cheap, read-only reviewer. Reads a package's criteria, tests or diff and returns short findings and suggestions for the architect; it doesn't fix, approve or write anything. Use it before showing the developer the criteria or the red tests, and before the implementer's feat:/fix: commit.
+description: Cheap, read-only reviewer. Reads a package's criteria, tests or diff and returns short findings and suggestions for the architect; it doesn't fix, approve or write anything. Use it before showing the developer the criteria, before the test: commit of the red tests and before the implementer's feat:/fix: commit.
 tools: Read, Grep, Glob, Bash, ToolSearch, mcp__87111935-2724-4c72-8102-429b0f83ac9b__graphify_impact, mcp__87111935-2724-4c72-8102-429b0f83ac9b__graphify_tests_for
 model: sonnet
 ---
@@ -13,7 +13,7 @@ The architect tells you what to review (the path of the criteria, of the `*.spec
 
 If Graphify is available: `graphify_impact` with `include_risk=true` and `graphify_tests_for` on what the diff touches.
 
-## Gate A: criteria and red tests (before the developer sees them)
+## Gate A: criteria (before the developer sees them) and red tests (before the `test:` commit)
 
 Look for, in this order:
 1. **Contradictions**: between new and approved criteria, with the FR, with the ADRs (above all ADR-014, cash flow) or with an already agreed contract.
