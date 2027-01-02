@@ -15,7 +15,7 @@ describe('GET /reports/comparison (integración: guard de sesión real y MongoDB
   const environment = useTrendEnvironment();
 
   const TYPE_MESSAGE =
-    'type debe ser uno de: balance, income-expenses, category';
+    'type debe ser uno de: balance, income-expenses, category, payment-method';
   const TYPES = ['balance', 'income-expenses', 'category'] as const;
   const BASE_MONTHS = ['2026-07', '2026-09', '2026-10'];
 

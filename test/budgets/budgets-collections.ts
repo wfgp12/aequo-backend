@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import { BudgetSchema } from '../../src/budgets/budget.schema.js';
 import { FixedObligationSchema } from '../../src/budgets/fixed-obligation.schema.js';
 import { InMemoryCollection, type Doc } from '../common/in-memory-collection.js';
+import { InMemoryCards, InMemoryCharges } from '../cards/cards-collections.js';
 
 /** `budgets` en memoria, con su índice único `{ userId, period, categoryId }`. */
 export class InMemoryBudgets extends InMemoryCollection {
@@ -69,4 +70,10 @@ export const testingModuleWithBudgetModels = (
     .useValue(recurringIncomes)
     // `IncomesModule` también registra la configuración de aportes (7.2.2): sin esta, ninguna aplicación que lo monte arranca.
     .overrideProvider(getModelToken('ContributionSettings'))
-    .useValue(contributionSettings);
+    .useValue(contributionSettings)
+    // Issue #132: el reporte por medio de pago lee las tarjetas, así que toda aplicación que monte reportes puede registrar
+    // estos modelos. Los arneses que guardan tarjetas los vuelven a reemplazar después (gana el último).
+    .overrideProvider(getModelToken('Card'))
+    .useValue(new InMemoryCards())
+    .overrideProvider(getModelToken('RecurringCharge'))
+    .useValue(new InMemoryCharges());
